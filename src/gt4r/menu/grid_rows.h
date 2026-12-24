@@ -9,7 +9,7 @@
 
 namespace gt4r::menu {
 
-constexpr double kGridTurn = 4; // seconds each six places are shown
+constexpr double kGridTurn = 4, kGridTurnShort = 2.5; // seconds each six places are shown (with more than two turns)
 
 // Before the project's script runs: the rows past the layout's sixth, copies of it with their own numbers. A layout without the
 // rows shows the first of the grid, the player's car in its last row. Nothing for a field of six or fewer.

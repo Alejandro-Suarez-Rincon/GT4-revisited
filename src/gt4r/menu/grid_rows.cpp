@@ -52,8 +52,9 @@ void turn_grid_rows(Runtime& rt, double seconds) {
         if (page->name != "ArcadeRoot" || !row_of(*page, kRows + 1)) continue;
         int cars = kRows + 1;
         while (row_of(*page, cars + 1)) ++cars;
-        const int turns = (cars + kRows - 1) / kRows, turn = int(seconds / kGridTurn) % turns;
-        const double since = std::fmod(seconds, kGridTurn);
+        const int turns = (cars + kRows - 1) / kRows;
+        const double wait = turns > 2 ? kGridTurnShort : kGridTurn, since = std::fmod(seconds, wait);
+        const int turn = int(seconds / wait) % turns;
         // The rows stand under the columns' titles (ColumnBack), one under the other.
         const std::shared_ptr<LiveWidget> titles = page->child("ColumnBack");
         const std::optional<Rect> top = titles ? titles->data.rect("geometry") : std::nullopt;
@@ -64,7 +65,7 @@ void turn_grid_rows(Runtime& rt, double seconds) {
             const int line = (k - 1) % kRows;
             const bool shown = (k - 1) / kRows == turn;
             // (the page's opening slides its rows in itself)
-            const double left = seconds < kGridTurn ? 0 : std::clamp(1 - (since - kLate * line) / kSlide, 0.0, 1.0);
+            const double left = seconds < wait ? 0 : std::clamp(1 - (since - kLate * line) / kSlide, 0.0, 1.0);
             place(*row, "y", r->y, shown ? top->y + top->h + r->h * float(line) : kBelow);
             place(*row, "x", r->x, top->x + (shown ? 640.0f * float(left * left) : 0.0f));
         }

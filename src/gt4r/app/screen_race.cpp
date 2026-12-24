@@ -298,7 +298,7 @@ Setup setup_from_env() {
         const std::string k(gt3r::trim(kv.substr(0, eq))), v(gt3r::trim(kv.substr(eq + 1)));
         if (k == "course") s.course = v;
         else if (k == "car") s.car = v;
-        else if (k == "cars") s.cars = std::clamp(std::atoi(v.c_str()), 1, 16);
+        else if (k == "cars") s.cars = std::clamp(std::atoi(v.c_str()), 1, 32);
         else if (k == "view") {
             s.view = v == "in" ? race::DriveCamera::kInCar : v == "roof" ? race::DriveCamera::kRoof : race::DriveCamera::kChase;
             if (v == "back") s.look_back = true;
@@ -732,7 +732,7 @@ void load_entries(App& app, Setup& setup) {
     if (!fp || !app.db()) return;
     u32 n = 0;
     if (std::fread(&n, 4, 1, fp) != 1) n = 0;
-    setup.cars = int(std::min<u32>(n, 16));
+    setup.cars = int(std::min<u32>(n, 32));
     setup.opponents.clear(), setup.opponent_equipment.clear(), setup.paints.clear(), setup.grid_slots.clear();
     const db::Labels* labels = app.db()->labels("GENERIC_CAR");
     for (u32 i = 0; i < u32(setup.cars); ++i) {
@@ -954,6 +954,7 @@ public:
         std::vector<int> places = race::grid_places(size_t(setup.cars), 0);
         if (setup.grid_slots.size() == places.size()) places = setup.grid_slots;
         const bool online_test = online_test_disc(app);
+        const race::RollingField rolling = race::rolling_field(int(std::lround(setup.start_back)), int(std::lround(setup.start_spacing)), setup.cars);
         for (int i = 0; i < setup.cars; ++i) {
             WorldEntry e;
             e.label = i == 0 || setup.opponents.empty() ? cars[(first + size_t(i) * 37) % cars.size()].label
@@ -964,7 +965,7 @@ public:
                 // In single file behind the line: the last place the course's distance back, its spacing
                 // between places (docs/formats/race_flow.md "Which start a course has").
                 e.start_speed = setup.start_speed, e.start_kind = setup.start_kind;
-                e.start_distance = float(sim::rules::rolling_start_distance(-int(std::lround(setup.start_back)), int(std::lround(setup.start_spacing)),
+                e.start_distance = float(sim::rules::rolling_start_distance(-rolling.back, rolling.spacing,
                                                                                   online_test ? places[0] + 1 : setup.cars, e.grid_place));
             }
             if (size_t(i) < setup.test_starts.size()) e.start_speed = setup.test_starts[size_t(i)][0] / 3.6f, e.start_distance = setup.test_starts[size_t(i)][1];
@@ -2086,7 +2087,7 @@ public:
         const bool drivers = world_->computer_drivers();
         for (size_t c = 0; c < inputs_.size(); ++c)
             inputs_[c] = hold || (drivers && (c > 0 || watched_ || live_demo_ || setup_.auto_drive)) || (c == 0 && !auto_drive) ? race::CarInput{}
-                                                                                       : race::follow_line(world_->line(), cars[c], c & 1 ? 2.0f : -2.0f, 1.0f - 0.05f * float(c));
+                                                                                       : race::follow_line(world_->line(), cars[c], c & 1 ? 2.0f : -2.0f, std::max(0.4f, 1.0f - 0.05f * float(c)));
         // (What the pad asks during the hand-over: "GET READY TO DRIVE" once the throttle is held.)
         // (The request's part of the input phase: B-spec's commands and the pit menu's choice in the frame, taken as a recording's are.)
         sim::rules::PadFrame pad = watched_ || live_demo_ ? sim::rules::PadFrame{} : active_player.frame;
@@ -5252,7 +5253,7 @@ public:
         if (chosen) {
             setup_.course = chosen->course, setup_.car = chosen->car;
             setup_.paint = u32(std::max(0, chosen->paint));
-            setup_.cars = std::clamp(chosen->cars, 1, 16), setup_.laps = db::event_laps(chosen->laps);
+            setup_.cars = std::clamp(chosen->cars, 1, 32), setup_.laps = db::event_laps(chosen->laps);
             setup_.scripted = true;
             from_menus_ = true;
             // GT4R_AUTODRIVE=1: the computer drives the player's car in every race the menus start (scripted
@@ -5600,7 +5601,7 @@ public:
         setup_.paint = u32(std::max(0, v.paint));
         setup_.laps = v.menu_laps >= 0 ? v.menu_laps : v.laps;
         setup_.spec_ii = v.spec_ii;
-        setup_.cars = std::clamp(int(cp.snapshot.car_count), 1, 16);
+        setup_.cars = std::clamp(int(cp.snapshot.car_count), 1, 32);
         setup_.scripted = true;
         setup_.start = race::StartType::None;
         setup_.start_given = true;
@@ -6011,7 +6012,7 @@ public:
                     if (m.horizontal()) result_->key(m.horizontal() < 0 ? 0x25 : 0x27);
                     if (m.pressed(PadButton::Triangle)) result_->key(0x1B);
                 }
-                if (race_->car_count() > size_t(race::kOriginalField) && !is_license(sequence_) && !online_) turn_results(m.pressed(PadButton::Cross), dt);
+                if (race_->car_count() > size_t(race::kOriginalField) && !is_license(sequence_) && !online_) turn_results(m.pressed(PadButton::Cross), m.horizontal(), dt);
                 else if (m.pressed(PadButton::Cross) && !online_) result_->key(0x20);
                 result_->advance(float(dt));
                 // (an online race's page stays until the players leave it: the movie's own end starts it again)
@@ -9220,10 +9221,12 @@ private:
 
     // The results of a field bigger than the movie's six rows (ours): its places six at a time in turn, 1 to 6, 7 to 12, ... and
     // from the first again. Each time the movie's rows slide in as they first did (its frames 1 to 20, where it stops and waits
-    // for the button). A press while they slide is kept for then, and ends the turns.
-    void turn_results(bool press, double dt) {
+    // for the button). A press while they slide is kept for then, and ends the turns. `way`: left and right turn them at once.
+    void turn_results(bool press, int way, double dt) {
         constexpr int kRowsFrom = 1, kRowsIn = 19;       // (the root's frames, from 0)
         constexpr double kFirst = 9, kTurn = 5.5;        // (the first with the page's own wait, 3.4 s)
+        constexpr double kShort = 3.5;                   // (with more than two turns)
+        const int cars = int(race_->board().rows().size()), turns = (cars + race::kOriginalField - 1) / race::kOriginalField;
         const bool rows_in = result_->frame() >= kRowsIn;
         if (result_->frame() > kRowsIn + 1) return; // (left with a click: the page fades out)
         if (press && (rows_in || result_turns_ > 0)) result_pressed_ = true;
@@ -9231,10 +9234,13 @@ private:
             if (rows_in) result_->key(0x20);
             return;
         }
-        if ((result_time_ += dt) < (result_turns_ == 0 ? kFirst : kTurn)) return;
+        if (!rows_in && result_turns_ == 0) way = 0; // (the page still opening)
+        result_time_ += dt;
+        if (way == 0 && result_time_ < (result_turns_ == 0 ? kFirst : turns > 2 ? kShort : kTurn)) return;
         result_time_ = 0, ++result_turns_;
-        result_first_ += race::kOriginalField;
-        if (size_t(result_first_) >= race_->board().rows().size()) result_first_ = 0;
+        result_first_ += way < 0 ? -race::kOriginalField : race::kOriginalField;
+        if (result_first_ < 0) result_first_ = (turns - 1) * race::kOriginalField;
+        else if (result_first_ >= cars) result_first_ = 0;
         race_->board().touch(); // (the rows asked again)
         result_->go_to(kRowsFrom), result_->play();
     }

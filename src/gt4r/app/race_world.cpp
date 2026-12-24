@@ -894,6 +894,7 @@ void RaceWorld::plan_starts(const sim::Program& program, std::vector<sim::Entry>
         if (rolling && !p.line && rolling->kind != 6) entries[i].start_distance = we.start_distance; // (no driving line: the road's middle)
         if (past_grid(we) && !entries[i].place) {
             if (r.lines) entries[i].place = race::made_grid_place(road, *r.lines, we.grid_place);
+            starts_.back().made = entries[i].place.has_value();
             if (!entries[i].place && !noted_) LOG_WARN("Drive: %s has no start place %d: behind the first one", setup_.course.c_str(), we.grid_place + 1);
         }
     }
