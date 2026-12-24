@@ -691,7 +691,7 @@ F Field::corner_speed(const Driver& d, int i) {
     if (t.corner_spread && spread_live_ && (d.control == 1 || d.control == 2) && d.kind == 0) m = m + draw(d.rand, t.corner_lo.at(m), t.corner_hi.at(m));
     F scale = d.p.corner_scale * m;
     if (d.control == 1 && d.kind == 0) scale = scale * d.pace_corner;
-    if (const auto& zc = near_[d.car].zone; t.alongside_slow && (zc[kFrontLeft] || zc[kLeft] || zc[kRight] || zc[kFrontRight]))
+    if (const auto& zc = near_[d.car].zone; t.alongside_slow && !crowd_ && (zc[kFrontLeft] || zc[kLeft] || zc[kRight] || zc[kFrontRight]))
         scale = scale * (kOne - t.alongside_share * (d.control == 0 && !japan ? kOne : d.alongside_mult));
     const F offset = d.p.corner_offset + int_f(pt.speed_adjust == -128 ? 0 : pt.speed_adjust) * kPerKmh;
     // (on the front's first tire record the scale takes T+0x158's factor of its paved grip: 1 throughout in this program)
@@ -1989,7 +1989,7 @@ void Field::decide(Driver& d) {
                 next = d.p.pit_speed + k::kmh2;
                 if (d.v_next < next) next = d.v_next;
             }
-        } else if (z.follow >= 0 && !passing && d.cooldown < step_rate_.steps(120, 100)) {
+        } else if (z.follow >= 0 && !passing && (!crowd_ || (z.threat == z.follow && z.threat_gap < F(3.0f) && k::one < z.threat_rate)) && d.cooldown < step_rate_.steps(120, 100)) {
             F vo = session_->record(size_t(z.follow)).speed;
             if (d.status <= 0 || d.status >= 6) vo = vo - k::kmh5;
             else if (d.status < 3) vo = vo - k::kmh20;
@@ -2012,8 +2012,7 @@ void Field::decide(Driver& d) {
             F tv = aim;
             if (!(c.x535 & 0x10) && !(int(d.arc_ticks) < d.p.bonus_ticks)) {
                 tv = tv + d.p.corner_bonus;
-                const bool beside = crowd_ && (z.zone[kFront] || z.zone[kFrontLeft] || z.zone[kFrontRight] || z.zone[kLeft] || z.zone[kRight]);
-                if (d.p.straight_bonus && !beside && aeps < d.p.bonus_angle) tv = tv + (d.p.bonus_speed * (d.p.bonus_angle - aeps)) / d.p.bonus_angle;
+                if (d.p.straight_bonus && aeps < d.p.bonus_angle) tv = tv + (d.p.bonus_speed * (d.p.bonus_angle - aeps)) / d.p.bonus_angle;
             }
             speed_control(d, tv, -k::half);
             if (d.status == 0) {
@@ -2032,7 +2031,7 @@ void Field::decide(Driver& d) {
         // Ours: the car ahead on its brakes and the gap shorter than the two speeds need (8 m/s2, 2 m kept).
         if (crowd_ && d.kind == 0 && d.state == 0 && z.threat >= 0 && k::zero < z.threat_rate) {
             const ex::Car& lead = session_->record(size_t(z.threat));
-            if (F(10.0f) * (z.threat_gap - k::one) < z.threat_rate * z.threat_rate) d.throttle = k::zero, d.brake = k::one;
+            if (F(passing && !squeezed ? 24.0f : 10.0f) * (z.threat_gap - k::one) < z.threat_rate * z.threat_rate) d.throttle = k::zero, d.brake = k::one;
             if (k::half < lead.brake_pedal && F(16.0f) * (z.threat_gap - k::two) < v * v - lead.speed * lead.speed) d.throttle = k::zero, d.brake = k::one;
         }
         if (squeezed) {
