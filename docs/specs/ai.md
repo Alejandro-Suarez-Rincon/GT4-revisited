@@ -427,7 +427,8 @@ for a race of more than six cars, never for one of six or fewer) changes this:
 - the line: one with nobody beside on that side, no other driver on it from 8 m behind to 8 m and two seconds' closing ahead, and
   1.5 m or more from the driver's own 25 m on. No lift behind a car. It does not go back to the main line across a car behind on
   that side;
-- the brakes: with the car ahead, while it brakes and the gap less 2 m is shorter than the two speeds need at 8 m/s²; and for any
+- the brakes: with the car ahead, while it brakes and the gap less 2 m is shorter than the two speeds need, at 8 m/s² or
+  what the car's own braking for the next corner takes, the more of them; and for any
   car ahead when the closing speed needs more than 5 m/s² to be lost in the gap less 1 m (12 m/s² on its way past one). The
   program's following speed, 5 km/h under the car ahead's and no more than the next corner's, is kept only while it closes at
   more than 1 m/s within 3 m;
