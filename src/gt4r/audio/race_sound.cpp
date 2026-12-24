@@ -594,7 +594,8 @@ void RaceSound::update(const sim::Session& session, const SoundListener& camera,
     std::vector<CarSoundState> s;
     s.reserve(session.cars().size());
     for (size_t i = 0; i < session.cars().size(); ++i) s.push_back(sound_state(session, i, &mix_->tables));
-    if (!replay_ && recorded_.size() < kRecordSteps) recorded_.push_back(s);
+    // (a field bigger than the original's six cars: only the steps counted, its replay is the race run again and 32 cars' would take 35 MB a minute)
+    if (!replay_ && recorded_.size() < kRecordSteps) recorded_.push_back(s.size() > 6 ? std::vector<CarSoundState>{} : s);
     update(s, camera, target);
 }
 

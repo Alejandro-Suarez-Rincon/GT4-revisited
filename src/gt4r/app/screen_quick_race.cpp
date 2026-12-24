@@ -118,7 +118,7 @@ int config_int(App& app, const char* key, int fallback) {
 constexpr const char* kCustomSection = "quickrace_custom";
 constexpr const char* kSavedSection = "quickrace_race";
 constexpr int kMaxLaps = 99;
-constexpr int kBigField = 12; // the custom race's most cars, the player's included (the original's races: six)
+constexpr int kBigField = 32; // the custom race's most cars, the player's included (the original's races: six)
 
 struct CustomRace {
     std::string name; // a saved race's ("" : not saved)
@@ -218,6 +218,7 @@ public:
             go();
             return;
         }
+        if (p.kind == Page::Custom && app.menu().pressed(PadButton::Start)) return start_custom(app); // (its row is under a field's opponents)
         if (app.menu().pressed(PadButton::Triangle)) {
             if (pages_.size() > 1) pages_.pop_back();
             else app.course_ahead().drop(), app.pop();
@@ -265,7 +266,7 @@ public:
         }
         if (!error_.empty()) y += 8, line(error_, colors::kBad);
         const std::string hint = p.rows.hint();
-        ui.footer(hint + (hint.empty() ? "" : "  ") + "{Triangle}: back");
+        ui.footer(hint + (hint.empty() ? "" : "  ") + (p.kind == Page::Custom ? "{Start}: start the race  " : "") + "{Triangle}: back");
     }
 
 private:
@@ -552,7 +553,8 @@ private:
     }
     // `count` opponents as Arcade draws them for the player's car on the course at Arcade's level (GameRoot.set_enemy_cars in
     // Arcade's own script: MCarData.PickUpEnemyCars around the car's evaluation); places past what it drew keep their cars.
-    void fill_like_arcade(int count) {
+    // `keep`: the opponents that stay (the first ones), cars like them added.
+    void fill_like_arcade(int count, int keep = 0) {
         try {
             if (!probe_) probe_ = new_menus(app_);
             menu::Runtime& rt = *probe_;
@@ -566,18 +568,23 @@ private:
             set("ArcadeProject::CarRoot", "current_car", Value::string(custom_.car.label));
             set("ArcadeProject::CarRoot", arcade_paint_name(vm), Value::integer(custom_.car.paint));
             set("ArcadeProject::GameRoot", "current_game", Value::string("SingleRace"));
-            q.course = custom_.course, q.car = custom_.car.label, q.paint = custom_.car.paint, q.enemy_level = std::clamp(fill_level_, -10, 10);
-            std::vector<PickedCar> drawn;
+            q.course = custom_.course, q.car = custom_.car.label, q.paint = custom_.car.paint;
+            std::vector<PickedCar> drawn(custom_.opponents.begin(), custom_.opponents.begin() + std::clamp(keep, 0, int(custom_.opponents.size())));
             // (Arcade draws five opponents at most: for a bigger field drawn again, at the levels nearest the chosen one in turn, the
-            // cars not yet in it added)
-            constexpr int kArcadeDraw = race::kOriginalField - 1, kDraws = 12;
-            for (int k = 0; k < (count > kArcadeDraw ? kDraws : 1) && int(drawn.size()) < count; ++k) {
+            // cars not yet in it added; three times over all of them)
+            constexpr int kArcadeDraw = race::kOriginalField - 1, kLevel = 10;
+            const int level = std::clamp(fill_level_, -kLevel, kLevel);
+            std::vector<int> levels{level};
+            for (int d = 1; count > kArcadeDraw && d <= 2 * kLevel; ++d)
+                for (const int l : {level + d, level - d})
+                    if (std::abs(l) <= kLevel) levels.push_back(l);
+            for (int k = 0; k < (count > kArcadeDraw ? 3 * int(levels.size()) : 1) && int(drawn.size()) < count; ++k) {
                 q.difficulty = "NORMAL", q.overwrite_enemy_num = 0, q.max_entry = std::min(count, kArcadeDraw) + 1, q.entries.clear(), q.entry_paints.clear();
-                q.enemy_level = std::clamp(fill_level_ + (k % 2 ? (k + 1) / 2 : -(k / 2)), -10, 10);
+                q.enemy_level = levels[size_t(k) % levels.size()];
                 call(vm, "ArcadeProject::GameRoot::set_enemy_cars", {Value::string(custom_.course)});
                 for (int i = 1; i <= q.overwrite_enemy_num && i < int(q.entries.size()) && int(drawn.size()) < count; ++i) {
                     const std::string& car = q.entries[size_t(i)];
-                    if (car.empty() || (k > 0 && std::any_of(drawn.begin(), drawn.end(), [&](const PickedCar& c) { return c.label == car; }))) continue;
+                    if (car.empty() || ((k > 0 || keep > 0) && std::any_of(drawn.begin(), drawn.end(), [&](const PickedCar& c) { return c.label == car; }))) continue;
                     drawn.push_back({car, i < int(q.entry_paints.size()) ? q.entry_paints[size_t(i)] : 0});
                 }
             }
@@ -587,7 +594,11 @@ private:
             }
             std::vector<PickedCar> out = drawn;
             for (size_t k = out.size(); k < size_t(count) && k < custom_.opponents.size(); ++k) out.push_back(custom_.opponents[k]);
-            while (int(out.size()) < count) out.push_back(drawn[out.size() % drawn.size()]);
+            while (int(out.size()) < count) { // (too few of them: again, in their next colors)
+                PickedCar again = drawn[out.size() % drawn.size()];
+                again.paint = (again.paint + int(out.size() / drawn.size())) % int(cars_->paints(again.label).size());
+                out.push_back(again);
+            }
             custom_.opponents = out;
         } catch (const std::exception& e) {
             error_ = std::string("Arcade's draw failed: ") + e.what();
@@ -622,7 +633,7 @@ private:
             r.choice("Opponents", counts, size_t(now), [this](size_t i) {
                 const int n = int(i);
                 if (n < int(custom_.opponents.size())) custom_.opponents.resize(size_t(n));
-                else if (n > int(custom_.opponents.size())) fill_like_arcade(n);
+                else if (n > int(custom_.opponents.size())) fill_like_arcade(n, n >= race::kOriginalField ? int(custom_.opponents.size()) : 0);
                 fit_field(), keep_custom();
             });
         }

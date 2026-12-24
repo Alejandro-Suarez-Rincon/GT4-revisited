@@ -22,4 +22,12 @@ constexpr int kOriginalField = 6;
 // without the main line or two places to go on from, or with no room left on the lap.
 std::optional<course::Runway::Place> made_grid_place(const course::Runway& road, const sim::ai::CourseLines& lines, int slot);
 
+// A rolling start's last place behind the line and the gap between places (metres), the course's own for a field of six or
+// fewer. A bigger one starts from far enough back that its first car is 100 m or more behind the line, past twelve cars 12 m
+// apart at most.
+struct RollingField {
+    int back, spacing;
+};
+RollingField rolling_field(int back, int spacing, int cars);
+
 } // namespace gt4r::race

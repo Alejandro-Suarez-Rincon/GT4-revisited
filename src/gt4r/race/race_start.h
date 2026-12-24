@@ -59,6 +59,7 @@ struct PlannedStart {
     CarStart start;                                    // (kind 0 where no line holds its place)
     std::optional<sim::Entry::LineStart> line;         // on a driving line
     std::optional<course::Runway::Place> place;        // a section's own grid place
+    bool made = false;                                 // (ours: a place made past the course's own, race/made_grid.h)
 };
 
 // A car of index `car` at grid place `grid_place`: by the conductor's rule, or (`rolling`, metres along from the line and

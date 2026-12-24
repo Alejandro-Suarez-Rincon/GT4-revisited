@@ -488,7 +488,7 @@ int sweep_wall(Disc& disc, const Args& a) {
 int sweep_grid(Disc& disc, const Args& a) {
     db::SpecDb db = sim::ai::open_specdb(disc);
     const sim::Program program = sim::Program::load(disc);
-    const int ncars = std::clamp(int(option(a, "cars", 6)), 1, 16);
+    const int ncars = std::clamp(int(option(a, "cars", 6)), 1, 32);
     const std::string wanted = filter_of(a);
     const sim::ai::Tables tables = sim::ai::Tables::load(program);
     std::printf("#course\tlap_m\tcars\tpast_line\tmade\tclosest_m\toff_road\tmoved_m\tplaces_m\n");

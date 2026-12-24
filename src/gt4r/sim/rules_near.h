@@ -62,7 +62,7 @@ template <class X, class V> void near_fields(X& x, V&& v) {
 // (0x3F4080 / 0x3F40A8: the low four bits along, the high four across; 0 not near). The race's pass-by states
 // (0x4146E8) read both.
 struct NearPairs {
-    static constexpr int kCars = 16; // (the program's 6; ours: a bigger field, Quick race's custom race, a race of six or fewer as before)
+    static constexpr int kCars = 32; // (the program's 6; ours: a bigger field, Quick race's custom race, a race of six or fewer as before)
     std::array<std::array<F, kCars>, kCars> slip{};
     std::array<std::array<u8, kCars>, kCars> code{};
 };

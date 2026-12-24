@@ -130,6 +130,7 @@ int planned_crossings(const StartRace& r, const PlannedStart& p, float v) {
             return n;
         }
     }
+    if (p.made && !(v < lap * 0.5f)) return 0; // (behind the line, in whatever sector a long field reaches back to)
     return start_crossings(v, lap, r.sectors, r.goal);
 }
 

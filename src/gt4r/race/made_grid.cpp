@@ -228,4 +228,10 @@ std::optional<course::Runway::Place> made_grid_place(const course::Runway& road,
     return place;
 }
 
+RollingField rolling_field(int back, int spacing, int cars) {
+    if (cars <= kOriginalField) return {back, spacing};
+    if (cars > 2 * kOriginalField) spacing = std::min(spacing, 12);
+    return {std::max(back, 100 + spacing * (cars - 1)), spacing};
+}
+
 } // namespace gt4r::race

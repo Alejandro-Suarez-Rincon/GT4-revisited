@@ -2335,7 +2335,7 @@ void Field::decide_car(size_t car, race::CarInput& in) {
 // 10 a second less the car's rank's shares between 3/4 and 15/16 of the up-shift speed; then held by the speed.
 void Field::blip(Driver& d, u32 count) {
     const ex::Car& c = session_->record(d.car);
-    const F rank = int_f(c.rank);
+    const F rank = int_f(std::min<int>(c.rank, 20)); // (ours: the cars past the 20th as it, their throttle's rates would end)
     const int up = s32(session_->extra(d.car).drive.d.up_rpm), rpm = s32(c.rpm);
     if (count >= step_rate_.steps(13u, 11u)) {
         if (d.blip == 0) {

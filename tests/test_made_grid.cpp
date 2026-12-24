@@ -7,6 +7,7 @@
 #include "gt4r/formats/course/runway_gtrw.h"
 #include "gt4r/formats/db/race_events.h"
 #include "gt4r/race/made_grid.h"
+#include "gt4r/race/race_start.h"
 #include "gt4r/sim/ai/grid.h"
 #include "gt4r/sim/ai/pit_stops.h"
 #include "gt4r/sim/ai/run.h"
@@ -18,12 +19,13 @@
 #include <cmath>
 #include <cstdio>
 #include <limits>
+#include <utility>
 
 using namespace gt4r;
 
 namespace {
 
-constexpr int kField = 12;
+constexpr int kField = 32;
 
 // Any release's disc of Gran Turismo 4 (the online public test's set-up has places of its own).
 Disc* gt4_disc() {
@@ -67,7 +69,7 @@ Race race_on(Disc& disc, const std::string& course) {
     std::vector<sim::Entry> entries{size_t(kField)};
     std::vector<size_t> computer;
     for (size_t i = 0; i < entries.size(); ++i) {
-        CHECK(sim::stock_car(db, program, cars[i], entries[i].equipment));
+        CHECK(sim::stock_car(db, program, cars[i % cars.size()], entries[i].equipment));
         entries[i].control = 2;
         if (i >= r.road->grid.size()) entries[i].place = race::made_grid_place(*r.road, lines, int(i));
         computer.push_back(i);
@@ -106,8 +108,8 @@ void race_away(const std::string& course) {
 
 } // namespace
 
-// Every course of the original's full field, twelve cars: a made place for each past the road's own, behind them in order, on
-// the first one's surface and clear of every other car.
+// Every course of the original's full field, 32 cars: a made place for each past the road's own, behind them in order, on
+// the road and clear of every other car.
 TEST(made_grid_places) {
     Disc* disc = gt4_disc();
     if (!disc) SKIP("needs the Gran Turismo 4 disc (GT4R_DISC)");
@@ -138,12 +140,13 @@ TEST(made_grid_places) {
             ++made;
             sim::GroundHit h;
             float v = 0;
-            const bool on = ground.at_place(p->pos, h) && h.material == first.material && std::fabs(h.point.y - p->pos.y) < 0.01f;
+            const auto paved = [](u8 m) { return m == 0 || m == 1 || m == 7; }; // (tarmac, a kerb, cobbles: a long field's road changes between them)
+            const bool on = ground.at_place(p->pos, h) && (h.material == first.material || (paved(h.material) && paved(first.material))) && std::fabs(h.point.y - p->pos.y) < 0.01f;
             const bool along = lines.distance(p->pos.x, -p->pos.z, p->pos.y, v);
             if (v > road->length * 0.5f) v -= road->length;
             float closest = std::numeric_limits<float>::max();
             for (const course::Runway::Place& o : all) closest = std::min(closest, apart(o.pos, p->pos));
-            if (!on || !along || v >= before || closest < 4.6f) {
+            if (!on || !along || v >= before + 1 || closest < 4.6f) { // (two abreast in a bend)
                 std::printf("  FAIL %s place %d: on the road %d, at %.1f m (the one before %.1f), %.1f m from another\n", name.c_str(), k, int(on), double(v), double(before), double(closest));
                 ++test::failures();
             }
@@ -152,7 +155,26 @@ TEST(made_grid_places) {
         }
     }
     std::printf("  %d courses, %d places made\n", courses, made);
-    CHECK(courses > 50 && made >= courses * 4);
+    CHECK(courses > 50 && made >= courses * (kField - 8));
+}
+
+// A long field's last cars, behind the line but in a sector before the last: no crossing counted yet. A rolling start's place
+// and gaps: the course's own for six cars, room for a bigger field behind the line.
+TEST(made_grid_start) {
+    course::Runway road;
+    road.length = 1000;
+    race::StartRace r;
+    r.road = &road, r.sectors = {300, 900};
+    race::PlannedStart p;
+    CHECK(race::planned_crossings(r, p, 850) == 1);
+    p.made = true;
+    CHECK(race::planned_crossings(r, p, 850) == 0 && race::planned_crossings(r, p, 20) == 1);
+    const auto field = [](int back, int spacing, int cars) {
+        const race::RollingField f = race::rolling_field(back, spacing, cars);
+        return std::pair{f.back, f.spacing};
+    };
+    CHECK(field(400, 20, 6) == std::pair(400, 20) && field(180, 20, 6) == std::pair(180, 20) && field(400, 20, 12) == std::pair(400, 20));
+    CHECK(field(180, 20, 12) == std::pair(320, 20) && field(400, 20, 32) == std::pair(472, 12) && field(400, 10, 32) == std::pair(410, 10));
 }
 
 TEST(made_grid_race_suzuka) { race_away("suzuka"); }
@@ -185,7 +207,7 @@ TEST(made_grid_request) {
     CHECK(sim::ai::grid_places(events, *row, q) == 3);
 }
 
-// Twelve cars asked into the pits at Tsukuba, six boxes: the first car's its own, the others shared, every car served.
+// 32 cars asked into the pits at Tsukuba, six boxes: the first car's its own, the others shared, every car served.
 TEST(made_grid_pits) {
     Disc* disc = gt4_disc();
     if (!disc) SKIP("needs the Gran Turismo 4 disc (GT4R_DISC)");
