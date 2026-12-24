@@ -476,7 +476,7 @@ private:
     float off_line(size_t car, int line) const; // how far a car stands from a line, to the right
     // The aim moved to the right to leave a car beside it its room, and whether there is none (nothing without one).
     struct Room {
-        gt3r::ee::F shift;
+        gt3r::ee::F shift, pace; // (pace: the slowest of the cars beside that are partly ahead)
         bool none = false, passing = false; // (passing: past a car ahead)
     };
     std::optional<Room> crowd_room(const Driver& d, gt3r::ee::F look, gt3r::ee::F ax, gt3r::ee::F ay) const;

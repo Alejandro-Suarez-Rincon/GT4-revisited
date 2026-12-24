@@ -421,7 +421,7 @@ for a race of more than six cars, never for one of six or fewer) changes this:
 
 - room beside (`crowd_room`): the aim is moved so that a car overlapping, or about to within half a second's closing, passes
   0.35 m off, by where its line stands at the aim (a player's car: its own place across the road); with no road or no room there,
-  the car partly behind lifts and brakes;
+  the car partly behind lifts and brakes, to no less than 65% of the other's speed;
 - passing: a slower car straight ahead, within 6 m or two and a half seconds' closing and not before a corner, is passed by
   moving the aim out as far as it takes, to the side that takes the least and is free, the throttle kept;
 - the line: one with nobody beside on that side, no other driver on it from 8 m behind to 8 m and two seconds' closing ahead, and
@@ -440,8 +440,8 @@ for a race of more than six cars, never for one of six or fewer) changes this:
 - after going off the road, the corners taken 2% slower each time, to 12% at most.
 
 Measured headless (`gt4tool ai <disc> <course> <12 cars> <laps> asgame [rolling=80] crowd=0|1`) at Motorland, Fuji '90s, Le Mans,
-the Mini ring and El Capitan, six starting orders each: contacts between cars 1639 to 476, changes of place 716 to
-1197, spins 36 to 39, wall hits 128 to 151, times off the road 363 to 484 (most of them at Motorland, whose arcs some of these
+the Mini ring and El Capitan, six starting orders each: contacts between cars 1639 to 504, changes of place 716 to
+1171, spins 36 and 36, wall hits 128 to 145, times off the road 363 to 509 (most of them at Motorland, whose arcs some of these
 cars do not hold alone). With a stand-in for the player among them (`pad=2`), outside the corners and their braking,
 the cars behind it are at full throttle 82% of the time (97% with nobody ahead).
 
