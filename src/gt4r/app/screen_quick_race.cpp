@@ -42,6 +42,7 @@
 #include "gt4r/menu/runtime.h"
 #include "gt4r/menu/save_editor.h"
 #include "gt4r/race/drive_camera.h"
+#include "gt4r/race/made_grid.h"
 #include "gt4r/save/host_files.h"
 #include "gt4r/script/vm.h"
 
@@ -117,6 +118,7 @@ int config_int(App& app, const char* key, int fallback) {
 constexpr const char* kCustomSection = "quickrace_custom";
 constexpr const char* kSavedSection = "quickrace_race";
 constexpr int kMaxLaps = 99;
+constexpr int kBigField = 12; // the custom race's most cars, the player's included (the original's races: six)
 
 struct CustomRace {
     std::string name; // a saved race's ("" : not saved)
@@ -528,7 +530,8 @@ private:
             if (e.kind == Kind::Arcade && e.course == label) return e.course_name;
         return label;
     }
-    // The course's most cars (MCourseData.GetMaxCarNum: COURSE +0x11), the player's included.
+    // The course's most cars (MCourseData.GetMaxCarNum: COURSE +0x11), the player's included; ours, a course of the original's
+    // full field of six takes kBigField (the start places past its own: race/made_grid.h).
     int field_size(const std::string& course) {
         if (course.empty()) return 1;
         if (const auto it = fields_.find(course); it != fields_.end()) return it->second;
@@ -540,7 +543,7 @@ private:
         } catch (const std::exception& e) {
             LOG_WARN("Quick race: the course's field: %s", e.what());
         }
-        return fields_[course] = n;
+        return fields_[course] = n >= race::kOriginalField ? std::max(n, kBigField) : n;
     }
     void fit_field() {
         const int most = field_size(custom_.course) - 1;
@@ -564,11 +567,20 @@ private:
             set("ArcadeProject::CarRoot", arcade_paint_name(vm), Value::integer(custom_.car.paint));
             set("ArcadeProject::GameRoot", "current_game", Value::string("SingleRace"));
             q.course = custom_.course, q.car = custom_.car.label, q.paint = custom_.car.paint, q.enemy_level = std::clamp(fill_level_, -10, 10);
-            q.difficulty = "NORMAL", q.overwrite_enemy_num = 0, q.max_entry = count + 1, q.entries.clear(), q.entry_paints.clear();
-            call(vm, "ArcadeProject::GameRoot::set_enemy_cars", {Value::string(custom_.course)});
             std::vector<PickedCar> drawn;
-            for (int i = 1; i <= q.overwrite_enemy_num && i < int(q.entries.size()); ++i)
-                if (!q.entries[size_t(i)].empty()) drawn.push_back({q.entries[size_t(i)], i < int(q.entry_paints.size()) ? q.entry_paints[size_t(i)] : 0});
+            // (Arcade draws five opponents at most: for a bigger field drawn again, at the levels nearest the chosen one in turn, the
+            // cars not yet in it added)
+            constexpr int kArcadeDraw = race::kOriginalField - 1, kDraws = 12;
+            for (int k = 0; k < (count > kArcadeDraw ? kDraws : 1) && int(drawn.size()) < count; ++k) {
+                q.difficulty = "NORMAL", q.overwrite_enemy_num = 0, q.max_entry = std::min(count, kArcadeDraw) + 1, q.entries.clear(), q.entry_paints.clear();
+                q.enemy_level = std::clamp(fill_level_ + (k % 2 ? (k + 1) / 2 : -(k / 2)), -10, 10);
+                call(vm, "ArcadeProject::GameRoot::set_enemy_cars", {Value::string(custom_.course)});
+                for (int i = 1; i <= q.overwrite_enemy_num && i < int(q.entries.size()) && int(drawn.size()) < count; ++i) {
+                    const std::string& car = q.entries[size_t(i)];
+                    if (car.empty() || (k > 0 && std::any_of(drawn.begin(), drawn.end(), [&](const PickedCar& c) { return c.label == car; }))) continue;
+                    drawn.push_back({car, i < int(q.entry_paints.size()) ? q.entry_paints[size_t(i)] : 0});
+                }
+            }
             if (drawn.empty()) {
                 error_ = "Arcade draws no opponents for this car: choose them one by one.";
                 return;

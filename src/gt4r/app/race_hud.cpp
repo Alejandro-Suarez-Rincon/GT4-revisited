@@ -684,6 +684,17 @@ void RaceHud::draw_movie(const race::StrobeMovie& movie, const race::StrobePlaye
         } clip_scope(m.r, d, [](float x, float y) { return to_ui(x, y); });
         if (d.group && !d.group->triangles.empty() && d.group->fill < movie.fills.size()) {
             const race::StrobeMovie::Fill& fill = movie.fills[d.group->fill];
+            if (movie_number_ && !d.owner.empty() && fill.kind == 4)
+                if (const MovieNumber n = movie_number_(d.owner); n.number > 0) {
+                    float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f;
+                    for (const race::StrobeMovie::Point& p : d.group->triangles) {
+                        const float x = d.m[0] * p.x + d.m[2] * p.y + d.m[4], y = d.m[1] * p.x + d.m[3] * p.y + d.m[5];
+                        x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
+                    }
+                    m.draw_text(m.font("FC_26", n.number > 9 ? 66 : 82), (x0 + x1) * 0.5f, (y0 + y1) * 0.5f, kCentered | kMiddleOfLine, n.lit ? 0x800086E6u : kTextGray,
+                                std::clamp(d.mul[3], 0.0f, 1.0f), std::to_string(n.number));
+                    continue;
+                }
             const std::array<float, 16>* mat = fill.value < movie.matrices.size() ? &movie.matrices[fill.value] : nullptr;
             SDL_Texture* tex = fill.kind == 4 ? texture(fill.index) : nullptr;
             const race::StrobeMovie::Gradient* grad = fill.kind == 1 && fill.index < movie.gradients.size() ? &movie.gradients[fill.index] : nullptr;
@@ -869,9 +880,10 @@ void RaceHud::Impl::draw_top(const HudState& s) {
     if (const DisplayPlace* p = cur->find(element::kPositionWord); p && s.show_position && !s.license) draw_at("JP/position", *p, kNeutral, place_o);
     if (const DisplayPlace* p = cur->find(element::kPosition); p && s.show_position && !s.license) {
         const DisplayRect at = draw_at("position_base", *p, kNeutral, place_o);
-        const int digit = std::clamp(s.place, 0, 9);
-        draw_text(font("FC_26"), at.x + at.w / 2 - 1 + (digit == 1 ? 4.0f : 0.0f), at.y + at.h - 19, kCentered | kMiddleOfLine, kTextGray, place_o,
-                  std::string(1, char('0' + digit)));
+        const int place = std::clamp(s.place, 0, 99);
+        // (two digits, ours: a field bigger than the original's; smaller, to stay in the square)
+        draw_text(font("FC_26", place > 9 ? 70 : 100), at.x + at.w / 2 - 1 + (place == 1 ? 4.0f : 0.0f), at.y + at.h - 19, kCentered | kMiddleOfLine, kTextGray, place_o,
+                  std::to_string(place));
     }
     // A license test that counts cones (RaceLicenseDisplay: set up 0x3BD974 .. 0x3BD9D8, shown by vf2 0x3BCE70 while the test's
     // cone count 0x35DF00 is over 0, on the display's fader): in place of the lap count, the cones knocked down of the test's

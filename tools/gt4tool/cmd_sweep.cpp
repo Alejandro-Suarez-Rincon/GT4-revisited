@@ -36,6 +36,7 @@
 #include "gt4r/formats/course/runway_gtrw.h"
 #include "gt4r/formats/db/race_events.h"
 #include "gt4r/formats/db/specdb.h"
+#include "gt4r/race/made_grid.h"
 #include "gt4r/sim/ai/drivers.h"
 #include "gt4r/sim/ai/run.h"
 #include "gt4r/sim/car_spec.h"
@@ -489,7 +490,8 @@ int sweep_grid(Disc& disc, const Args& a) {
     const sim::Program program = sim::Program::load(disc);
     const int ncars = std::clamp(int(option(a, "cars", 6)), 1, 16);
     const std::string wanted = filter_of(a);
-    std::printf("#course\tlap_m\tcars\tpast_line\tplaces_m\n");
+    const sim::ai::Tables tables = sim::ai::Tables::load(program);
+    std::printf("#course\tlap_m\tcars\tpast_line\tmade\tclosest_m\toff_road\tmoved_m\tplaces_m\n");
     for (const std::string& name : disc.volume().list_dir("crs/")) {
         if (name.find('.') != std::string::npos || name.find('/') != std::string::npos) continue;
         if (!wanted.empty() && name.find(wanted) == std::string::npos) continue;
@@ -498,9 +500,30 @@ int sweep_grid(Disc& disc, const Args& a) {
             std::vector<sim::Entry> entries{size_t(ncars)};
             for (sim::Entry& e : entries)
                 if (!sim::stock_car(db, program, option_str(a, "car", "nsx_r_02"), e.equipment)) throw std::runtime_error("no car");
-            sim::Session session(db, program, road, entries);
+            int made = 0;
+            if (ncars > race::kOriginalField && !road->gtrw)
+                if (const auto data = sim::ai::Field::read(disc, name)) {
+                    const sim::RoadGround ground(*road);
+                    const sim::ai::CourseLines lines(*data, ground, tables);
+                    for (int k = int(road->grid.size()); k < ncars; ++k) made += (entries[size_t(k)].place = race::made_grid_place(*road, lines, k)).has_value();
+                }
+            sim::Session::Options options;
+            options.hold_steps = 0;
+            sim::Session session(db, program, road, entries, {}, &options);
+            const std::vector<race::CarState> set(session.cars().begin(), session.cars().end());
             std::vector<race::CarInput> in{size_t(ncars)};
-            session.hold_once(in);
+            for (int k = 0; k < sim::Session::kHoldSteps; ++k) session.hold_once(in);
+            // The closest two cars, the cars with a wheel off the first one's surface, and the farthest a car was pushed while held.
+            float closest = 1e9f, moved = 0;
+            int off = 0;
+            const u8 surface = session.cars()[0].wheels[0].material;
+            for (size_t i = 0; i < set.size(); ++i) {
+                const auto apart = [](const auto& a, const auto& b) { return std::hypot(a.position.x - b.position.x, a.position.z - b.position.z); };
+                for (size_t j = 0; j < i; ++j) closest = std::min(closest, apart(set[i], set[j]));
+                moved = std::max(moved, apart(set[i], session.cars()[i]));
+                const auto& w = session.cars()[i].wheels;
+                off += std::any_of(std::begin(w), std::end(w), [&](const race::WheelState& g) { return g.material != surface; });
+            }
             std::string places;
             int past = 0;
             for (const race::CarState& c : session.cars()) {
@@ -510,7 +533,7 @@ int sweep_grid(Disc& disc, const Args& a) {
                 std::snprintf(b, sizeof b, "%s%.1f/%d", places.empty() ? "" : ",", double(behind ? c.course_v - road->length : c.course_v), c.lap);
                 places += b;
             }
-            std::printf("%s\t%.0f\t%d\t%d\t%s\n", name.c_str(), double(road->length), ncars, past, places.c_str());
+            std::printf("%s\t%.0f\t%d\t%d\t%d\t%.1f\t%d\t%.2f\t%s\n", name.c_str(), double(road->length), ncars, past, made, double(closest), off, double(moved), places.c_str());
         } catch (const std::exception& e) {
             std::printf("%s\t-\t-\t-\t%s\n", name.c_str(), e.what());
         }

@@ -38,6 +38,7 @@
 #include "gt4r/race/race_particles.h"
 #include "gt4r/photo/film.h"
 #include "gt4r/race/light_model.h"
+#include "gt4r/race/made_grid.h"
 #include "gt4r/race/mod_car_body.h"
 #include "gt4r/race/pit_scene.h"
 #include "gt4r/race/reflection_streaks.h"
@@ -864,11 +865,15 @@ void RaceWorld::build_simulation() {
 void RaceWorld::plan_starts(const sim::Program& program, std::vector<sim::Entry>& entries) {
     const course::Runway& road = course_->road();
     const race::StartRace& r = start_course_->race();
+    // Ours: a standing start of a field bigger than the original's, its cars past the course's own places (race/made_grid.h).
+    const auto past_grid = [&](const WorldEntry& we) {
+        return entries.size() > size_t(race::kOriginalField) && !road.gtrw && !r.section && we.start_kind == 0 && std::isnan(we.start_distance) && we.grid_place >= int(road.grid.size());
+    };
     // The driving lines, when a car may start on one (the drivers' own need the session).
     bool on_line = start_course_->may_need_lines(entries.size());
     for (size_t i = 0; i < entries.size(); ++i) {
         const WorldEntry& we = i < overrides_.size() && overrides_[i] ? *overrides_[i] : setup_.entries[i];
-        on_line = on_line || we.start_speed > 0 || !std::isnan(we.start_distance) || we.start_kind == 6; // (a pit start: the stop line's box)
+        on_line = on_line || we.start_speed > 0 || !std::isnan(we.start_distance) || we.start_kind == 6 || past_grid(we); // (a pit start: the stop line's box)
     }
     if (on_line && !start_course_->has_lines() && app_.disc())
         if (const std::optional<course::AiData> data = sim::ai::Field::read([v = app_.vfs()](const std::string& p) { return v->read(p); }, setup_.course)) start_course_->add_lines(*data, sim::ai::Tables::load(program));
@@ -887,6 +892,10 @@ void RaceWorld::plan_starts(const sim::Program& program, std::vector<sim::Entry>
         entries[i].start_speed = p.line ? 0.0f : we.start_speed;
         race::put_start(entries[i], r, p, players_car(i), we.grid_place >= 0 ? we.grid_place : int(i), program);
         if (rolling && !p.line && rolling->kind != 6) entries[i].start_distance = we.start_distance; // (no driving line: the road's middle)
+        if (past_grid(we) && !entries[i].place) {
+            if (r.lines) entries[i].place = race::made_grid_place(road, *r.lines, we.grid_place);
+            if (!entries[i].place && !noted_) LOG_WARN("Drive: %s has no start place %d: behind the first one", setup_.course.c_str(), we.grid_place + 1);
+        }
     }
 }
 

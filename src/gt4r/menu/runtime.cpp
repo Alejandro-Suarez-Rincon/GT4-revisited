@@ -7,6 +7,7 @@
 #include "gt4r/menu/race_natives.h"
 
 #include "gt4r/menu/game_settings.h"
+#include "gt4r/menu/grid_rows.h"
 #include "gt4r/menu/photo_natives.h"
 #include "gt4r/menu/logger.h"
 
@@ -607,6 +608,7 @@ void Runtime::start_project(const std::string& asked, const std::string& languag
     by_sides_ = by_sides_ || packs_by_sides(project_->layout());
     root_widget_ = LiveWidget::build(project_->layout(), vm_->root(), this);
     note("project " + name + " (" + root_widget_->name + ")");
+    if (name == "quick-arcade" && game_->quick_work) add_grid_rows(*root_widget_, *game_->quick_work); // (ours: a custom race's bigger field)
     vm_->instructions = 0, vm_->budget = kCallBudget;
     vm_->require("/projects/" + name + "/" + name);
     root_widget_->adopt_prototypes();

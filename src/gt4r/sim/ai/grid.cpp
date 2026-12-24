@@ -37,6 +37,8 @@ int grid_places(const db::RaceEvents& events, const db::RaceEvent& e, const menu
         const int most = events.course_cars(request.course.empty() ? e.course : request.course);
         return most > 0 ? std::min(e.grid, most) : e.grid;
     }
+    // (ours: Quick race's custom race with more cars than the row's six; Arcade's own scripts choose five opponents at most)
+    if (request.sequence == "single_race" && request.overwrite_enemy_num >= 6) return std::min(request.max_entry, request.overwrite_enemy_num + 1);
     if (request.sequence == "single_race" || request.sequence == "practice") return request.max_entry > 0 ? std::min(e.grid, request.max_entry) : e.grid;
     return e.grid;
 }
