@@ -74,6 +74,7 @@ Race race_on(Disc& disc, const std::string& course) {
     }
     r.session = std::make_unique<sim::Session>(db, program, r.road, entries, sim::course_row(db, course));
     r.field = sim::ai::Field::open(disc, course, *r.session, computer);
+    r.field->set_crowd(true);
     for (int k = 0; k < sim::Session::kHoldSteps; ++k) r.field->hold(r.in), r.session->hold_once(r.in);
     return r;
 }

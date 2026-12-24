@@ -32,6 +32,8 @@ struct FieldRun {
 struct FieldCar {
     std::string name;
     Entry entry;
+    // A stand-in for the player's car: its driver plans but does not drive (Field::set_shadow), this gives the pad's input.
+    std::function<race::CarInput(const Session&, size_t car)> pad;
 };
 
 // Runs `cars` (labels, grid order, as sold) for `laps` laps on `course`, at most `limit` simulated seconds (0: 400 s a

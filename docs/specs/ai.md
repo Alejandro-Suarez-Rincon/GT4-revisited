@@ -412,6 +412,33 @@ program's at every call with the targets made up around the car's speed (`GT4R_A
 GT4R_AI_CHECK=1`, test `ai_suggested_gear_speed_equal_to_the_program`); the gear itself from the session's gearbox (asked of
 sim-parts-2).
 
+### A bigger field (ours)
+
+With more than the original's six cars (Quick race's custom race) the program's drivers run into each other a good deal more: at
+a car ahead each of them takes the same inside line, whoever is on it, all brake at one place, so the gaps close with the speed,
+and behind a car they lift. The player's car they know by its driver's line, the main one, wherever it is. `Field::set_crowd` (on
+for a race of more than six cars, never for one of six or fewer) changes this:
+
+- room beside (`crowd_room`): the aim is moved so that a car overlapping, or about to within half a second's closing, passes
+  0.35 m off, by where its line stands at the aim (a player's car: its own place across the road); with no road or no room there,
+  the car partly behind lifts and brakes;
+- passing: a slower car straight ahead, within 6 m or two and a half seconds' closing and not before a corner, is passed by
+  moving the aim out as far as it takes, to the side that takes the least and is free, the throttle kept;
+- the line: one with nobody beside on that side, no other driver on it from 8 m behind to 8 m and two seconds' closing ahead, and
+  1.5 m or more from the driver's own 25 m on. No lift behind a car. It does not go back to the main line across a car behind on
+  that side;
+- the brakes: with the car ahead, while it brakes and the gap less 2 m is shorter than the two speeds need at 8 m/s²; and for any
+  car ahead when the closing speed needs more than 5 m/s² to be lost in the gap less 1 m;
+- covering: two drivers of three, on a straight with a car 4 to 20 m behind that gains, move once to the line inside the next
+  corner if it is free, and stay there for 2.5 s;
+- no extra speed at a corner's end (the straight bonus) with a car ahead or beside;
+- after going off the road, the corners taken 2% slower each time, to 12% at most.
+
+Measured headless (`gt4tool ai <disc> <course> <12 cars> <laps> asgame [rolling=80] crowd=0|1`) at Motorland, Fuji '90s, Le Mans,
+the Mini ring and El Capitan, six starting orders each: contacts between cars 1639 to 219, changes of place 716 to 827, times off
+the road and wall hits as before. With a stand-in for the player among them (`pad=2 pace=0.9`), four orders each: the stand-in
+hit from behind 70 times to 18, passed as often.
+
 ## 7. Pace
 
 - The **menus' difficulty** picks the event (the car's Arcade rows, `ARCADEINFO_NORMAL`

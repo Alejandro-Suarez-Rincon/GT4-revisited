@@ -22,12 +22,17 @@
 // Options anywhere: bspec=<car>[,<pace 0 .. 4>[,<corner>,<brake>,<alongside>]] drives that car by the B-spec driver (an empty
 // record's skill, `flag`: on a course whose marks count; or the multipliers given); rules (with `race`) runs the event's fuel and tire wear and its class grips;
 // `player` makes the last label entry 0 at the last place, as the game's player; tires=<kind> fits both axles' tires of a kind (0 .. 12) to a field given by labels; rolling=<km/h> starts the field moving (Entry::start_speed), trace=<car> prints a car's plan.
+// asgame: the starts as a race of the game's has them, on the driving line (with rolling=) or the grid; crowd=0|1 the drivers of a
+// bigger field (more than six cars have them); hits=1 prints each contact between cars.
 
 #include "gt4r/disc/disc.h"
 #include "gt4r/formats/course/course_file.h"
 #include "gt4r/formats/course/runway_gtrw.h"
 #include "gt4r/formats/db/race_labels.h"
 #include "gt4r/formats/replay/demonstration.h"
+#include "gt4r/race/made_grid.h"
+#include "gt4r/race/race_start.h"
+#include "gt4r/sim/rules_start.h"
 #include "gt4r/sim/ai/bspec_skill.h"
 #include "gt4r/sim/ai/demo_driver.h"
 #include "gt4r/sim/ai/entrant.h"
@@ -548,7 +553,89 @@ int cmd_ai(Disc& disc, const Args& args) {
     // [trace=<car>]: that car's plan every half second.
     int trace = -1;
     trace = int(option(args, "trace", -1));
+    // [crowd=0|1]: the drivers of a field bigger than the original's (Field::set_crowd; a race of the game's: more than six cars).
+    // Under the cars, all of them: passes the pairs of cars whose
+    // order changed from one second to the next; beside: car seconds with another within a car's length and 4 m across.
+    const bool crowd = option(args, "crowd", cars.size() > size_t(race::kOriginalField) ? 1 : 0) != 0;
+    int passes = 0, beside = 0;
+    const bool hits_shown = option(args, "hits", 0) != 0;
+    std::vector<int> seen;
+    double spread = 0;
+    std::vector<float> before;
+    const auto rules = bspec_control(args, sim::Program::load(disc));
+    // [pad=<car>] (with asgame): that car as a player's, whom the others know by its place alone: the planned speeds of its own
+    // driver (x pace=, 1), steered along the passing line inside each corner.
+    const int pad = int(option(args, "pad", -1));
+    const float pad_pace = float(option(args, "pace", 1));
+    const sim::ai::Field* pad_field = nullptr;
+    int pad_passed = 0, pad_gained = 0, pad_hits = 0, pad_rammed = 0, pad_side = 0; // (its contacts: from behind it, beside it; the rest its own)
+    double pad_behind = 0;
+    const auto control = [&](sim::Session& s, sim::ai::Field& f) {
+        pad_field = &f;
+        if (rules) rules(s, f);
+        if (s.time() < 0.01) f.set_crowd(crowd);
+    };
     auto on_step = [&](const sim::Session& s, const sim::ai::Field& f) {
+        if (std::lround(s.time() * 60) % 60 == 0) {
+            std::vector<float> now;
+            const float lap = s.ground().road().length;
+            for (const race::CarState& c : s.cars()) now.push_back(float(c.lap) * lap + c.course_v);
+            for (size_t i = 0; pad >= 0 && i < now.size(); ++i) {
+                if (int(i) == pad) continue;
+                const float gap = now[size_t(pad)] - now[i];
+                pad_behind += gap > 0 && gap < 15;
+                if (!before.empty() && s.time() > 15 && gap < 0 && before[size_t(pad)] > before[i]) ++pad_passed;
+                if (!before.empty() && s.time() > 15 && gap > 0 && before[size_t(pad)] < before[i]) ++pad_gained;
+            }
+            for (size_t i = 0; i < now.size(); ++i)
+                for (size_t j = 0; j < i; ++j) {
+                    if (!before.empty() && s.time() > 15 && (before[i] < before[j]) != (now[i] < now[j])) ++passes;
+                    beside += std::fabs(now[i] - now[j]) < 4;
+                }
+            if (!now.empty()) spread += double(*std::max_element(now.begin(), now.end()) - *std::min_element(now.begin(), now.end()));
+            before = std::move(now);
+        }
+        if (pad >= 0 && size_t(pad) < s.cars().size() && f.incidents(size_t(pad)).car_hits != std::exchange(pad_hits, f.incidents(size_t(pad)).car_hits)) {
+            const auto& c = s.record(size_t(pad));
+            float best = 1e9f, u = 0;
+            for (size_t j = 0; j < s.cars().size(); ++j) {
+                const auto& e = s.record(j);
+                const float dx = (e.pos.x - c.pos.x).host(), dy = (e.pos.y - c.pos.y).host(), far = std::hypot(dx, dy);
+                if (int(j) != pad && far < best) best = far, u = c.fwd.x.host() * dx + c.fwd.y.host() * dy;
+            }
+            pad_rammed += u < -1.5f, pad_side += std::fabs(u) <= 1.5f;
+        }
+        if (hits_shown && pad >= 0 && std::lround(s.time() * 60) % 10 == 0 && s.time() > 10) { // CHASE: each car 2 to 15 m behind the stand-in
+            const auto& p = s.record(size_t(pad));
+            for (size_t i = 0; i < s.cars().size(); ++i) {
+                const auto& c = s.record(i);
+                const float dx = (p.pos.x - c.pos.x).host(), dy = (p.pos.y - c.pos.y).host();
+                const float u = c.fwd.x.host() * dx + c.fwd.y.host() * dy, v = c.lat.x.host() * dx + c.lat.y.host() * dy;
+                if (int(i) == pad || u < 5 || u > 20 || std::fabs(v) > 8) continue;
+                const auto a = f.snapshot(i);
+                std::printf("CHASE u %.1f v %.1f dv %.1f thr %.2f brk %.2f line %d mode %d status %d follow %d contact %.2f\n", double(u), double(v), double((c.speed - p.speed).host()) * 3.6, double(a.throttle), double(a.brake),
+                            a.line, a.mode, a.status, a.follow, double(a.contact));
+            }
+        }
+        if (hits_shown) { // [hits]: each car contact as it begins: the nearest car from this one (ahead, to the right), their speeds, lines and modes
+            seen.resize(s.cars().size());
+            for (size_t i = 0; i < seen.size(); ++i) {
+                const int n = f.incidents(i).car_hits;
+                if (n == std::exchange(seen[i], n)) continue;
+                const auto& c = s.record(i);
+                size_t o = i;
+                float best = 1e9f, u = 0, v = 0;
+                for (size_t j = 0; j < seen.size(); ++j) {
+                    const auto& e = s.record(j);
+                    const float dx = (e.pos.x - c.pos.x).host(), dy = (e.pos.y - c.pos.y).host(), far = std::hypot(dx, dy);
+                    if (j == i || far >= best) continue;
+                    best = far, o = j, u = c.fwd.x.host() * dx + c.fwd.y.host() * dy, v = c.lat.x.host() * dx + c.lat.y.host() * dy;
+                }
+                const auto a = f.snapshot(i), b = f.snapshot(o);
+                std::printf("HIT %.1f car %zu with %zu u %.1f v %.1f kmh %.0f/%.0f line %d/%d mode %d/%d status %d/%d brake %.1f/%.1f\n", s.time(), i, o, double(u), double(v), double(c.speed.host()) * 3.6, double(s.record(o).speed.host()) * 3.6,
+                            a.line, b.line, a.mode, b.mode, a.status, b.status, double(c.brake_pedal.host()), double(s.record(o).brake_pedal.host()));
+            }
+        }
         if (trace < 0 || size_t(trace) >= s.cars().size() || std::lround(s.time() * 60) % 30 != 0) return;
         const race::CarState& st = s.cars()[size_t(trace)];
         const sim::ai::Field::Snapshot o = f.snapshot(size_t(trace));
@@ -587,7 +674,63 @@ int cmd_ai(Disc& disc, const Args& args) {
             std::rotate(entries.begin(), entries.end() - 1, entries.end());
         }
     }
-    const sim::ai::FieldRun run = sim::ai::run_field(disc, a[0], entries, laps, {}, 0, on_step, bspec_control(args, sim::Program::load(disc)));
+    // `asgame`: the starts as a race of the game's has them (race::plan_start): with rolling=<km/h> on the main driving line, the
+    // last car 400 m before the line, 20 m apart; else on the grid, a bigger field's last cars on the places made for them.
+    std::unique_ptr<race::StartCourse> starts;
+    std::shared_ptr<const course::Runway> start_road;
+    if (flag(args, "asgame")) {
+        const gt3r::Volume::Entry* file = disc.volume().find("crs/" + a[0]);
+        const auto lines = sim::ai::Field::read(disc, a[0]);
+        if (!file || !lines) return 1;
+        const Bytes data = disc.volume().read(*file);
+        const course::CourseFile parsed = course::CourseFile::parse(data);
+        std::optional<course::Runway> road = course::course_road(parsed, data);
+        if (!road) return 1;
+        start_road = std::make_shared<const course::Runway>(std::move(*road));
+        const sim::Program program = sim::Program::load(disc);
+        starts = std::make_unique<race::StartCourse>(*start_road, parsed.section(data, course::kSlotRunway), 0);
+        starts->set_race(race::Conductor::Other, {}, -1);
+        starts->add_lines(*lines, sim::ai::Tables::load(program));
+        const int kmh = int(option(args, "rolling", 0));
+        for (size_t i = 0; i < entries.size(); ++i) {
+            const int place = entries[i].entry.grid_place >= 0 ? entries[i].entry.grid_place : int(i);
+            entries[i].entry.start_speed = 0;
+            std::optional<race::CarStart> rolling;
+            if (kmh > 0) rolling.emplace(), rolling->kind = 2, rolling->speed = kmh, rolling->distance = sim::rules::rolling_start_distance(-400, 20, int(entries.size()), place);
+            const race::PlannedStart p = race::plan_start(starts->race(), i, place, rolling);
+            race::put_start(entries[i].entry, starts->race(), p, false, place, program);
+            if (kmh <= 0 && place >= int(start_road->grid.size())) entries[i].entry.place = race::made_grid_place(*start_road, *starts->race().lines, place);
+        }
+    }
+    if (pad >= 0 && pad < int(entries.size()) && starts) {
+        const sim::ai::CourseLines* lines = starts->race().lines;
+        entries[size_t(pad)].pad = [&, lines, off = 0.0f, inside = 2, shown = 2](const sim::Session& s, size_t car) mutable {
+            race::CarInput in;
+            const race::CarState& c = s.cars()[car];
+            const sim::ai::Field::Snapshot plan = pad_field->snapshot(car);
+            const std::vector<sim::ai::LinePoint>& points = lines->line(sim::ai::CourseLines::kMain);
+            const int kind = plan.next >= 0 && size_t(plan.next) < points.size() ? points[size_t(plan.next)].kind : 0;
+            const float v = c.speed, look = 8 + v * 0.35f;
+            // (the passing line inside the next corner, 2 on the left and 1 on the right, half a second's share of the way at a time)
+            if (kind != 0) inside = kind == 1 ? 2 : 1;
+            off = std::clamp(off + (inside != shown ? -1.0f : 1.0f) / 60, 0.0f, 1.0f);
+            if (off <= 0) shown = inside;
+            sim::ai::CourseLines::StartPlace p, q;
+            const gt3r::ee::F at(c.course_v + look);
+            if (lines->start_place(sim::ai::CourseLines::kMain, at, false, p)) {
+                if (!lines->start_place(shown, at, false, q)) q = p;
+                const float x = p.x.host() + (q.x.host() - p.x.host()) * off, z = -(p.y.host() + (q.y.host() - p.y.host()) * off);
+                const float dx = x - c.position.x, dz = z - c.position.z;
+                const float along = dx * c.forward.x + dz * c.forward.z, across = dx * c.right.x + dz * c.right.z;
+                in.steer = std::clamp(std::atan2(across, std::max(along, 1.0f)) * 2.5f, -1.0f, 1.0f);
+            }
+            const float to = plan.mode == 0 ? 200.0f : (plan.mode >= 3 ? plan.v_next : plan.v_cur) * pad_pace;
+            if (v > to + 1) in.brake = std::clamp((v - to) / 4, 0.3f, 1.0f);
+            else in.throttle = std::clamp((to - v) * 0.5f + 0.4f, 0.0f, 1.0f);
+            return in;
+        };
+    }
+    const sim::ai::FieldRun run = sim::ai::run_field(disc, a[0], entries, laps, {}, option(args, "limit", 0), on_step, control);
     for (const std::string& n : run.notes) std::printf("note: %s\n", n.c_str());
     std::printf("%s, lap %.1f m, %d laps, %.1f s run\n", run.course.c_str(), double(run.lap_length), laps, run.seconds);
     std::printf("%-28s %-10s %-10s %s  %5s %4s %4s %5s %5s %6s %s\n", "car", "total", "best", "laps", "top", "wall", "car", "spins", "off", "stuck", "lanes");
@@ -599,6 +742,20 @@ int cmd_ai(Disc& disc, const Args& args) {
         for (double l : r.laps) std::printf(" %s", clock(l).c_str());
         const sim::ai::Incidents& i = r.incidents;
         std::printf("  %5.0f %4d %4d %5d %5d %6.1f %d\n", double(r.top_speed) * 3.6, i.wall_hits, i.car_hits, i.spins, i.off_road, double(i.stuck_seconds), i.lane_changes);
+    }
+    sim::ai::Incidents all;
+    double total = 0;
+    int done = 0;
+    for (const sim::ai::CarRun& r : run.cars) {
+        const sim::ai::Incidents& i = r.incidents;
+        all.wall_hits += i.wall_hits, all.car_hits += i.car_hits, all.spins += i.spins, all.off_road += i.off_road, all.stuck_seconds += i.stuck_seconds, all.lane_changes += i.lane_changes;
+        if (r.finished) total += r.total, ++done;
+    }
+    std::printf("all: cars %d wall %d spins %d off %d stuck %.1f lanes %d passes %d beside %d spread %.0f m mean %.2f s finished %d\n", all.car_hits, all.wall_hits, all.spins, all.off_road,
+                double(all.stuck_seconds), all.lane_changes, passes, beside, spread / std::max(1.0, run.seconds), done ? total / done : 0.0, done);
+    if (pad >= 0 && pad < int(run.cars.size())) {
+        const sim::ai::CarRun& r = run.cars[size_t(pad)];
+        std::printf("pad: hits %d off %d spins %d passed %d behind %.0f s rammed %d side %d gained %d total %.2f\n", r.incidents.car_hits, r.incidents.off_road, r.incidents.spins, pad_passed, pad_behind, pad_rammed, pad_side, pad_gained, r.total);
     }
     return 0;
 }

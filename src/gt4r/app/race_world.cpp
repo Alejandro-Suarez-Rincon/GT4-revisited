@@ -780,6 +780,7 @@ void RaceWorld::build_simulation() {
                     const race::CourseStart cs = race::course_start(*app_.db(), setup_.course);
                     pace.strip = cs.strip, pace.way = u8(cs.way), pace.start_look = u8(std::max(0, race::start_code_digit(cs.code, 3)));
                     field_ = sim::ai::Field::open(*app_.disc(), [v = app_.vfs()](const std::string& p) { return v->read(p); }, setup_.course, *session_, computer, pace);
+                    field_->set_crowd(setup_.entries.size() > size_t(race::kOriginalField)); // (ours: a custom race's bigger field)
                     // B-spec: the player's car's driver takes his commands.
                     if (computer_player_) field_->set_bspec(0);
                     for (size_t i = 0; i < setup_.entries.size(); ++i)

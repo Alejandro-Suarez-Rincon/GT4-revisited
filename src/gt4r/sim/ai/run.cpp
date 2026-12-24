@@ -63,10 +63,12 @@ FieldRun run_field_with(Disc& disc, db::SpecDb& db, const Field::Reader* read, c
     std::vector<size_t> computer(cars.size());
     for (size_t i = 0; i < computer.size(); ++i) computer[i] = i;
     bool rolling = false;
-    for (const Entry& e : entries) rolling = rolling || e.start_speed > 0;
+    for (const Entry& e : entries) rolling = rolling || e.start_speed > 0 || (e.line_start && e.line_start->speed > 0);
     Pace p = pace;
     if (rolling) p.standing_start = false;
     std::unique_ptr<Field> field = read ? Field::open(disc, *read, course, *session, computer, p) : Field::open(disc, course, *session, computer, p);
+    for (size_t i = 0; i < field_cars.size(); ++i)
+        if (field_cars[i].pad) field->set_shadow(i);
     field->apply_start_delays(*session);
     for (size_t car : computer) session->set_driver_aids(car, field->params(car).aids, field->params(car).grip); // (their aids, 0x3F7828)
     FieldRun out;
@@ -95,6 +97,8 @@ FieldRun run_field_with(Disc& disc, db::SpecDb& db, const Field::Reader* read, c
             race.laps = laps;
             pits = std::make_unique<PitStops>(*field, program, cars.size(), session_pit_hooks(*session), race);
         }
+        for (size_t i = 0; i < field_cars.size(); ++i)
+            if (field_cars[i].pad && field->kind(i) == 0) in[i] = field_cars[i].pad(*session, i);
         if (pits) pits->before(*field, in);
         field->step(*session, in);
         if (pits) pits->after(*session, *field);

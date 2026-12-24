@@ -255,6 +255,12 @@ public:
     // its decision 0x465078 each step and the pad's input after it): drive() leaves its input as the caller set it while its
     // kind is 0. Call before the first step for a car in `computer`. (Field::finish(car, mode, true) hands it to the driver.)
     void set_shadow(size_t car);
+    // Ours, for a field bigger than the original's six cars (Quick race's custom race): the drivers race each other and the player
+    // with more care and more will than the program's do (docs/specs/ai.md "A bigger field"). They leave room to a car beside,
+    // pull out as far as it takes to pass a slower one, change to a line that is free, brake by the gap to the car ahead, cover
+    // the inside of a corner from a car close behind, and take the corners a little slower after going off the road. Off unless
+    // set: the program's drivers. Call before the first step.
+    void set_crowd(bool on);
     // The suggested gear's speed (0x469E58, each step after the decision, for every driven car): the driver's target speed
     // (D +0x28; mode 4 the lesser of it and D +0x24) when the car is at or above it, else none (D +0x40 = -1). The gear is
     // the gearbox's lowest whose up-shift rpm less 500 (2,000 in first) reaches that speed (0x36BF68, the session's).
@@ -464,6 +470,16 @@ private:
     void stop_over(Driver& d);
     gt3r::ee::F hold_speed(const Driver& d, gt3r::ee::F target) const;
     void traffic(Driver& d);
+    int crowd_line(const Driver& d) const; // the line a crowd's driver changes to, -1 none is open
+    int crowd_cover(const Driver& d) const; // the line it covers from a car behind, -1 none
+    bool line_open(const Driver& d, int line, bool right) const;
+    float off_line(size_t car, int line) const; // how far a car stands from a line, to the right
+    // The aim moved to the right to leave a car beside it its room, and whether there is none (nothing without one).
+    struct Room {
+        gt3r::ee::F shift;
+        bool none = false, passing = false; // (passing: past a car ahead)
+    };
+    std::optional<Room> crowd_room(const Driver& d, gt3r::ee::F look, gt3r::ee::F ax, gt3r::ee::F ay) const;
     bool request_line(Driver& d, int line, bool at_once);
     // 0x46B480: line k's place at course distance s (any lap), from the span around point `hint`; false (the outputs
     // kept) where the line has none.
@@ -501,6 +517,7 @@ private:
     CourseLines lines_;
     Pace pace_;
     std::vector<ValuePtr<Driver>> drivers_; // by car index (null: not driven)
+    bool crowd_ = false; // set_crowd
     std::vector<int> ranks_;
     u64 steps_ = 0;
     std::vector<std::array<bool, 2>> marks_; // per car: on the pit lane, a tire out
