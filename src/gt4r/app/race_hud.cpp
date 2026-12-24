@@ -272,6 +272,15 @@ struct RaceHud::Impl {
         return menu::layout_menu_text(s, st, 0, 0);
     }
     float text_width(const FontSpec& f, const std::string& s) const { return f.font ? layout_line(f, s).width : 0; }
+    // How far right of its line's middle a text's glyphs have theirs (their pictures, without the room kept beside them).
+    float glyphs_off_center(const FontSpec& f, const std::string& s) const {
+        if (!f.font) return 0;
+        const menu::TextLayout lay = layout_line(f, s);
+        float lo = lay.width, hi = 0;
+        for (const menu::PlacedGlyph& g : lay.glyphs)
+            if (g.sw && g.sh) lo = std::min(lo, g.x), hi = std::max(hi, g.x + g.w);
+        return lo < hi ? (lo + hi - lay.width) * 0.5f : 0;
+    }
     // Text at a pen of the canvas, placed as the program places it (docs/formats/race_display.md "Where a text lands"): the
     // place goes through the display's projection onto the frame (race::text_start, 0x44DCC0 -> 0x44E1E0), the line starts at
     // the place's whole pixel and line, and its glyphs are in frame pixels. `flags`: bits 0-1: 0 it starts at the pen, 2 it ends
@@ -881,9 +890,13 @@ void RaceHud::Impl::draw_top(const HudState& s) {
     if (const DisplayPlace* p = cur->find(element::kPosition); p && s.show_position && !s.license) {
         const DisplayRect at = draw_at("position_base", *p, kNeutral, place_o);
         const int place = std::clamp(s.place, 0, 99);
-        // (two digits, ours: a field bigger than the original's; smaller, to stay in the square)
-        draw_text(font("FC_26", place > 9 ? 70 : 100), at.x + at.w / 2 - 1 + (place == 1 ? 4.0f : 0.0f), at.y + at.h - 19, kCentered | kMiddleOfLine, kTextGray, place_o,
-                  std::to_string(place));
+        if (place < 10) {
+            draw_text(font("FC_26"), at.x + at.w / 2 - 1 + (place == 1 ? 4.0f : 0.0f), at.y + at.h - 19, kCentered | kMiddleOfLine, kTextGray, place_o, std::to_string(place));
+        } else { // (two digits, ours: a field bigger than the original's; smaller, to stay in the square, and in its middle)
+            const FontSpec small = font("FC_26", 66);
+            const std::string t = std::to_string(place);
+            draw_text(small, at.x + at.w / 2 - glyphs_off_center(small, t) + 1.4f, at.y + at.h / 2 + 1, kCentered | kMiddleOfLine, kTextGray, place_o, t);
+        }
     }
     // A license test that counts cones (RaceLicenseDisplay: set up 0x3BD974 .. 0x3BD9D8, shown by vf2 0x3BCE70 while the test's
     // cone count 0x35DF00 is over 0, on the display's fader): in place of the lap count, the cones knocked down of the test's
