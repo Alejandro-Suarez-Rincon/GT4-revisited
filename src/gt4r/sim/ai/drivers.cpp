@@ -1256,6 +1256,8 @@ void Field::bspec_experience(Driver& d, int table, F v) {
 void Field::set_crowd(bool on) {
     crowd_ = on && !prologue_;
     for (size_t m = 0; m < rough_.size(); ++m) rough_[m] = m < std::size(soft_) && soft_[m] != 0;
+    beside_walls_.reset();
+    if (crowd_) measure_walls();
     if (!crowd_ || !session_->loose()) return;
     for (float s = 0; s < lines_.lap(); s += 5) {
         CourseLines::StartPlace p;
@@ -1569,8 +1571,9 @@ std::optional<Field::Room> Field::crowd_room(const Driver& d, F look, F ax, F ay
     float left = 0, right = 0; // the shift each side asks for: to the right (>= 0) for cars on the left, to the left (<= 0) for those on the right
     bool ahead = false, passing = false, clear = true;
     F pace;
-    // On the road and clear of the others at a shift of the aim.
-    const auto free_at = [&](float shift, size_t but) {
+    // On the road and clear of the walls and of the others at a shift of the aim.
+    const auto free_at = [&](float shift, size_t but, float seconds) {
+        if (std::fabs(shift) > wall_room(d, shift > 0, seconds)) return false;
         GroundHit h;
         const float x = (c.pos.x + ax).host() + lx * shift, y = (c.pos.y + ay).host() + ly * shift;
         const float edge = shift < 0 ? -1.0f : 1.0f;
@@ -1607,13 +1610,19 @@ std::optional<Field::Room> Field::crowd_room(const Driver& d, F look, F ax, F ay
         const float apart = (bx - ax).host() * lx + (by - ay).host() * ly, need = wide + (pass && closing > 1 ? 1.2f : 0.35f);
         if (pass) {
             // Out to the side it is already on or, with no room there, the other.
+            const float beside_in = std::clamp((u - front) / std::max(1.0f, closing) + 0.5f, 0.7f, 3.0f); // (seconds)
             const float to_left = apart - need, to_right = apart + need;
             const bool go_left = std::fabs(to_left) < std::fabs(to_right);
             // (0.8 m a second across, as they do in a bend: not beside it yet when it is reached)
             if ((wide + 0.15f - std::fabs(v)) * closing > 0.8f * std::max(0.0f, u - front - 0.5f)) clear = false;
-            const float first = go_left ? std::min(to_left, 0.0f) : std::max(to_right, 0.0f), second = go_left ? std::max(to_right, 0.0f) : std::min(to_left, 0.0f);
-            if (std::fabs(first) < 4 && (first == 0 || free_at(first, j))) (first < 0 ? right : left) = first, passing = true;
-            else if (std::fabs(second) < 4 && (second == 0 || free_at(second, j))) (second < 0 ? right : left) = second, passing = true;
+            float first = go_left ? std::min(to_left, 0.0f) : std::max(to_right, 0.0f), second = go_left ? std::max(to_right, 0.0f) : std::min(to_left, 0.0f);
+            // (a wall there: as little as 0.35 m between them)
+            for (float* out : {&first, &second}) {
+                const float most = wall_room(d, *out > 0, beside_in), over = std::fabs(*out) - most;
+                if (over > 0 && over <= need - wide - 0.35f) *out = *out < 0 ? -most : most;
+            }
+            if (std::fabs(first) < 4 && (first == 0 || free_at(first, j, beside_in))) (first < 0 ? right : left) = first, passing = true;
+            else if (std::fabs(second) < 4 && (second == 0 || free_at(second, j, beside_in))) (second < 0 ? right : left) = second, passing = true;
             continue;
         }
         if (v > 0 && apart < need) right = std::min(right, apart - need);
@@ -1626,12 +1635,12 @@ std::optional<Field::Room> Field::crowd_room(const Driver& d, F look, F ax, F ay
     Room r;
     r.passing = passing, r.pace = pace, r.clear = clear;
     const float shift = std::clamp(left + right, -4.0f, 4.0f);
-    r.shift = F(shift);
     // On the road there, and not between two.
     GroundHit h;
     const Vec3 at{(c.pos.x + ax).host() + lx * shift * 1.3f, c.pos.z.host() + 1, -((c.pos.y + ay).host() + ly * shift * 1.3f)};
     const bool on = session_->ground().under(at, h) && !rough_[h.material & 31];
-    if (!on) r.shift = F(shift * 0.4f);
+    // (no nearer to a wall than the next second and a half leave room for)
+    r.shift = F(std::clamp(on ? shift : shift * 0.4f, -wall_room(d, false, 1.5f), wall_room(d, true, 1.5f)));
     r.none = ahead && (!on || (left > 0 && right < 0));
     return r;
 }
@@ -1682,6 +1691,50 @@ std::optional<Field::Return> Field::crowd_return(const Driver& d, float look) co
     else r.across = std::max(0.0f, next + outside - look * 0.16f);
     r.across *= side, r.side = side;
     return r;
+}
+
+// For the main line and the two passing lines, every 2 m: the shift to each side (0.25 m at a time, 6 m at most) up to which a
+// circle of 1.25 m, half a car's width and 0.3 m, meets no wall on that side.
+void Field::measure_walls() {
+    auto beside = std::make_shared<BesideWalls>();
+    for (const int k : {CourseLines::kMain, 1, 2}) {
+        const std::vector<LinePoint>& line = lines_.line(k);
+        size_t at = 0;
+        for (float s = 0; !line.empty() && s < lines_.lap(); s += 2) {
+            while (at + 1 < line.size() && line[at + 1].dist <= s) ++at;
+            std::array<float, 2> room{kBesideMost, kBesideMost};
+            F x, y, h;
+            const bool on = place(k, int(at), F(s), x, y, h);
+            const float heading = lines_.heading_at(k, int(at), s), rx = std::cos(heading), ry = std::sin(heading);
+            for (const bool right : {false, true})
+                for (float out = 0; on && out < kBesideMost; out += 0.25f) {
+                    const float w = right ? out : -out;
+                    const Vec3 there{x.host() + rx * w, h.host(), -(y.host() + ry * w)};
+                    RoadGround::WallHit hit;
+                    if (!session_->ground().nearest_wall(there, 1.25f, hit)) continue;
+                    const float across = (hit.point.x - there.x) * rx - (hit.point.z - there.z) * ry;
+                    if ((across > 0) != right) continue; // (the other side's)
+                    room[right] = std::max(0.0f, out - 0.25f);
+                    break;
+                }
+            (*beside)[size_t(k)].push_back(room);
+        }
+    }
+    beside_walls_ = std::move(beside);
+}
+
+// (0.8 m a second across after the first half: the way back to the line before a narrow place)
+float Field::wall_room(const Driver& d, bool right, float seconds) const {
+    if (!beside_walls_ || d.line < 0) return kBesideMost;
+    const std::vector<std::array<float, 2>>& beside = (*beside_walls_)[size_t(d.line) & 7];
+    if (beside.empty()) return kBesideMost;
+    const float s = course_s(d.car).host(), lap = lines_.lap(), v = std::max(5.0f, session_->record(d.car).speed.host());
+    float room = kBesideMost;
+    for (float on = 0; on < std::max(12.0f, v * seconds); on += 2) {
+        const size_t at = size_t(std::max(0.0f, std::fmod(s + on + lap, lap)) / 2);
+        room = std::min(room, beside[std::min(at, beside.size() - 1)][right] + std::max(0.0f, on / v - 0.5f) * 0.8f);
+    }
+    return room;
 }
 
 bool Field::walled(size_t car, float bx, float by) const {
@@ -2188,7 +2241,23 @@ void Field::decide(Driver& d) {
     } else {
         if (drive == -1) d.reverse = true, d.throttle = k::one;
         else d.throttle = F();
-        d.brake = brakeflag ? k::one : F();
+        // Ours: backing out at 15 km/h at most, at 4 with a car close behind (the program's drivers, at full throttle for three seconds,
+        // come to 75 against the others).
+        F hold_back;
+        if (drive == -1 && crowd_ && d.kind == 0 && d.control == 2) {
+            float most = 4;
+            for (size_t j = 0; j < drivers_.size(); ++j) {
+                const ex::Car& o = session_->record(j);
+                if (j == d.car || o.ghost || std::fabs((o.pos.z - c.pos.z).host()) > 4) continue;
+                const float dx = (o.pos.x - c.pos.x).host(), dy = (o.pos.y - c.pos.y).host();
+                const float behind = -(c.fwd.x.host() * dx + c.fwd.y.host() * dy) - (c.p.body_rear + o.p.body_front).host();
+                if (behind > -1 && behind < 5 && std::fabs(c.lat.x.host() * dx + c.lat.y.host() * dy) < 2) most = 1.2f;
+            }
+            const float past = -v.host() - most;
+            d.throttle = F(std::clamp(-past, 0.0f, 1.0f));
+            if (past > 0.5f) hold_back = k::half;
+        }
+        d.brake = brakeflag ? k::one : hold_back;
         d.arc_ticks = 0;
     }
     // Past the tires' peak: the throttle cut and the brake by the set's shares (0x620DE7 set: the car's own measure of it,

@@ -27,6 +27,7 @@ using namespace gt4r;
 namespace {
 
 constexpr int kField = 32;
+const std::vector<std::string> kCars{"nsx_r_02", "ford_gt_05", "viper_gts_99", "zonda_c12_00", "ctr_87", "slr_mclaren_03", "rs200_84", "clio_sport_v6_00", "esprit_turbo_hc_87", "s500_63", "ka_01", "nsx_r_02"};
 
 // Any release's disc of Gran Turismo 4 (the online public test's set-up has places of its own).
 Disc* gt4_disc() {
@@ -55,11 +56,11 @@ struct Race {
     std::unique_ptr<sim::Session> session;
     std::unique_ptr<sim::ai::Field> field;
     std::vector<race::CarInput> in{size_t(kField)};
+    std::vector<sim::Entry> entries;
 };
 
 Race race_on(Disc& disc, const std::string& course) {
     Race r;
-    const std::vector<std::string> cars{"nsx_r_02", "ford_gt_05", "viper_gts_99", "zonda_c12_00", "ctr_87", "slr_mclaren_03", "rs200_84", "clio_sport_v6_00", "esprit_turbo_hc_87", "s500_63", "ka_01", "nsx_r_02"};
     db::SpecDb db = sim::ai::open_specdb(disc);
     const sim::Program program = sim::Program::load(disc);
     r.road = load_road(disc, course);
@@ -70,7 +71,7 @@ Race race_on(Disc& disc, const std::string& course) {
     std::vector<sim::Entry> entries{size_t(kField)};
     std::vector<size_t> computer;
     for (size_t i = 0; i < entries.size(); ++i) {
-        CHECK(sim::stock_car(db, program, cars[i % cars.size()], entries[i].equipment));
+        CHECK(sim::stock_car(db, program, kCars[i % kCars.size()], entries[i].equipment));
         entries[i].control = 2;
         if (i >= r.road->grid.size()) entries[i].place = race::made_grid_place(*r.road, lines, int(i));
         computer.push_back(i);
@@ -79,7 +80,36 @@ Race race_on(Disc& disc, const std::string& course) {
     r.field = sim::ai::Field::open(disc, course, *r.session, computer);
     r.field->set_crowd(true);
     for (int k = 0; k < sim::Session::kHoldSteps; ++k) r.field->hold(r.in), r.session->hold_once(r.in);
+    r.entries = std::move(entries);
     return r;
+}
+
+// A street between houses: the drivers pass and give room where the walls leave it, and back out of a corner slowly. Counted: the
+// cars that lose more than 30 km/h in 0.15 s, and the fastest any backs out.
+void race_between_walls(const std::string& course, int cars, int most_blows) {
+    Disc* disc = gt4_disc();
+    if (!disc) SKIP("needs the Gran Turismo 4 disc (GT4R_DISC)");
+    const Race grid = race_on(*disc, course);
+    std::vector<sim::ai::FieldCar> field{size_t(cars)};
+    for (size_t i = 0; i < field.size(); ++i) field[i].name = kCars[i % kCars.size()], field[i].entry = grid.entries[i];
+    std::vector<std::array<float, 9>> before(field.size(), std::array<float, 9>{});
+    std::vector<int> last(field.size(), -120);
+    int step = 0, blows = 0;
+    float back = 0;
+    const auto count = [&](const sim::Session& s, const sim::ai::Field& f) {
+        for (size_t i = 0; i < before.size(); ++i) {
+            const float v = s.record(i).speed.host() * 3.6f, was = std::exchange(before[i][size_t(step % 9)], v);
+            if (was - v > 30 && step - last[i] >= 120) ++blows, last[i] = step;
+            if (f.snapshot(i).state == 1) back = std::max(back, -v);
+        }
+        ++step;
+    };
+    sim::ai::run_field(*disc, course, field, 3, {}, 150, count, [&](sim::Session&, sim::ai::Field& f) {
+        if (step == 0) f.set_crowd(true);
+    });
+    std::printf("  %s: %d blows, backing out at %.0f km/h at most\n", course.c_str(), blows, double(back));
+    CHECK(blows <= most_blows);
+    CHECK(back < 25);
 }
 
 // Every car away from the grid and racing after a minute, none left standing, no two through each other at the start.
@@ -191,6 +221,7 @@ TEST(made_grid_race_akasaka) { race_away("akasaka"); }
 TEST(made_grid_race_trialmt) { race_away("trialmt"); }
 TEST(made_grid_race_testcourse) { race_away("testcourse"); }
 TEST(made_grid_race_r_yosemite) { race_away("r_yosemite"); }
+TEST(made_grid_race_between_walls) { race_between_walls("assisi", 16, 10); }
 
 // Arcade's row has six places: a request with more opponents (the custom race alone makes one) races them all, any other the row's.
 TEST(made_grid_request) {

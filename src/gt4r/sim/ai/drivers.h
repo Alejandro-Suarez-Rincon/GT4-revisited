@@ -488,6 +488,9 @@ private:
     std::optional<Return> crowd_return(const Driver& d, float look) const;
     // Whether a wall stands between a car and a point that far from it (along x and y).
     bool walled(size_t car, float bx, float by) const;
+    void measure_walls(); // (beside_walls_)
+    // How far to one side of its line a driver's car may be in the next `seconds`, clear of the walls.
+    float wall_room(const Driver& d, bool right, float seconds) const;
     std::optional<Room> crowd_room(const Driver& d, gt3r::ee::F look, gt3r::ee::F ax, gt3r::ee::F ay) const;
     bool request_line(Driver& d, int line, bool at_once);
     // 0x46B480: line k's place at course distance s (any lap), from the span around point `hint`; false (the outputs
@@ -542,6 +545,10 @@ private:
     Band band_;
     u8 limit_player_ = 0, limit_computer_ = 0;
     std::array<u32, 24> soft_{}; // a material's soft flag (the program's table)
+    // (ours, a bigger field's) By line, every 2 m of the course: how far to its left and its right a car is clear of the walls.
+    using BesideWalls = std::array<std::vector<std::array<float, 2>>, 8>;
+    static constexpr float kBesideMost = 6;
+    std::shared_ptr<const BesideWalls> beside_walls_; // (a copy shares it)
     std::array<bool, 32> rough_{}; // (ours, a bigger field's: the surfaces beside the road; on a loose course those its line does not run on)
 
     friend struct gt4r::sim::suspend::FieldAccess;

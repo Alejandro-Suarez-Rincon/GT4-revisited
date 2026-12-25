@@ -425,6 +425,10 @@ for a race of more than six cars, never for one of six or fewer) changes this:
 - passing: a slower car straight ahead, within 6 m or two and a half seconds' closing and not before a corner, is passed by
   moving the aim out as far as it takes for 1.2 m between the bodies, to the side that takes the least and is free, the
   throttle kept;
+- the walls (`measure_walls`, `wall_room`): along the main line and the two passing lines, every 2 m, how far to each side a circle of
+  1.25 m (half a car and 0.3 m) goes without meeting a wall. The aim is moved no farther than that over the next second and a half,
+  the way back to the line taken at 0.8 m a second across; a car is passed on a side only where that leaves 0.35 m between the
+  bodies by the time it is beside it;
 - the line: one with nobody beside on that side, no other driver on it from 8 m behind to 8 m and two seconds' closing ahead, and
   1.5 m or more from the driver's own 25 m on. No lift behind a car. It does not go back to the main line across a car behind on
   that side;
@@ -446,6 +450,8 @@ for a race of more than six cars, never for one of six or fewer) changes this:
   not set off while another is within 1.5 s;
 - turned around (the recovery's states), it makes for the first point of the line, 40 m on or nearer, with no wall in the way: in
   Citta di Aria's blind bays the program's drivers push at the end of one for good;
+- backing out (the recovery's state 1) at 15 km/h at most, at 4 with a car within 5 m behind: at full throttle for three seconds the
+  program's drivers came to 76 km/h against the others;
 - on dirt and snow the road is what the line runs on, whatever the program calls soft;
 - the tires' wear in the braking: the rear ones' too where they are the more worn, for two fifths of it. The program's driver goes
   by the steered wheels alone, and on worn rear tires brakes at the new ones' point;
