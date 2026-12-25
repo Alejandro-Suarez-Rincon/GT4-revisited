@@ -217,6 +217,7 @@ struct RaceWorld::Impl {
     int gap_picture_w = 0, gap_picture_h = 0;
     std::unique_ptr<render::View3D> gap_view;
     render::DetailPlan detail; // automatic car detail, by car
+    std::vector<race::HubTrack> hub_tracks; // the wheel blur's: each car's wheels on the main view's screen, by car
     bool eyes = false;         // collect(): a headset's eyes
     std::vector<render::DrawItem> mirror_items;
     std::vector<render::DrawItem> items, env_items, wet_items;
@@ -298,7 +299,7 @@ struct RaceWorld::Impl {
     std::vector<race::PitScene::Car> pit_cars;
     std::vector<const char*> pit_sounds;
     int pit_shown = 0;
-    bool pit_live = true; // (a replay's cars have no stops)
+    bool live_cars = true;
     bool license_live = true; // a license test's staff drawn: only in the race's modes below 2 (RaceLicense::vf141 0x3BC868), so not in a replay or a demonstration
     std::vector<race::PitScene::Wheel> pit_wheels;
     void add_pit_crew(std::vector<render::DrawItem>& items, size_t car, const race::CarVisual& visual);
@@ -519,6 +520,10 @@ RaceWorld::RaceWorld(App& app, const WorldSetup& setup) : app_(app), setup_(setu
                 float gain, scale;
                 std::memcpy(&gain, e0.data() + 0x4C, 4), std::memcpy(&scale, e0.data() + 0x38, 4);
                 visual->set_brake_glow_gain(scale > 0 ? gain / scale : 0.0f);
+                // The wheels' turn per step weighed by Env0 +0xEA0 (RaceCarParamSponsor::vf14), for their blur.
+                float blur_time;
+                std::memcpy(&blur_time, e0.data() + 0xEA0, 4);
+                if (std::isfinite(blur_time) && blur_time >= 0) visual->set_wheel_blur_time(blur_time);
             }
             const gt3r::race::SunParams& env = course_->env();
             if (env.has_shadow) {
@@ -1404,8 +1409,7 @@ struct RaceWorld::Saved {
     race::GadgetBodies gadget_bodies;
     unsigned gadget_hits = 0;
     Animations animations;
-    std::vector<race::PitScene::Car> pit_cars;
-    int pit_shown = 0;
+    std::optional<race::PitScene::Running> pit_scene;
     std::optional<race::LicenseScene::Running> license;
     size_t bytes = 0;
 
@@ -1414,14 +1418,16 @@ struct RaceWorld::Saved {
           computer_player(w.computer_player_), played(w.played_), played_check(w.played_check_), ended(w.ended_), taken(w.taken_),
           pace_kmh(w.pace_kmh_), pit_asked(w.pit_asked_), service(w.service_), service_on(w.service_on_), bspec_driven(w.bspec_driven_),
           player_ps(w.player_ps_), soft(w.soft_), oil_from(w.oil_from_), gadget_bodies(w.gadget_bodies_), gadget_hits(w.gadget_hits_),
-          animations(w.animations()), pit_cars(w.impl_->pit_cars), pit_shown(w.impl_->pit_shown) {
+          animations(w.animations()) {
         if (w.player_) player.emplace(*w.player_);
         if (w.field_) field.emplace(*w.field_);
         if (w.pits_) pits.emplace(*w.pits_);
+        if (w.impl_->pit_scene) pit_scene = w.impl_->pit_scene->running();
         if (w.impl_->license_scene) license = w.impl_->license_scene->running();
         auto v = [](const auto& list) { return list.capacity() * sizeof(list[0]); };
         bytes = sizeof(Saved) + session.heap_bytes() + (field ? field->heap_bytes() : 0) + v(setup.entries) + v(overrides) + v(taken) +
-                v(service) + v(pit_cars) + v(animations.billboards) + v(animations.wet) + v(ended) / 8 + v(pace_kmh) + v(pit_asked);
+                v(service) + (pit_scene ? v(pit_scene->cars) : 0) + v(animations.billboards) + v(animations.wet) +
+                v(ended) / 8 + v(pace_kmh) + v(pit_asked);
     }
 };
 
@@ -1468,7 +1474,8 @@ void RaceWorld::put_back(const Saved& s) {
     service_on_ = s.service_on, bspec_driven_ = s.bspec_driven, player_ps_ = s.player_ps, soft_ = s.soft, oil_from_ = s.oil_from;
     gadget_bodies_ = s.gadget_bodies, gadget_hits_ = s.gadget_hits;
     set_animations(s.animations);
-    impl_->pit_cars = s.pit_cars, impl_->pit_shown = s.pit_shown;
+    impl_->pit_sounds.clear();
+    if (impl_->pit_scene && s.pit_scene) impl_->pit_scene->set_running(*s.pit_scene);
     if (impl_->license_scene && s.license) impl_->license_scene->set_running(*s.license);
 }
 
@@ -1781,6 +1788,8 @@ bool RaceWorld::resume(const replay::RecorderState& state) {
 // The pit's crew (race/pit_scene.h), on a course with a pit to stop in.
 void RaceWorld::open_pit_scene() {
     Impl& m = *impl_;
+    m.pit_sounds.clear();
+    m.pit_shown = 0;
     if (!m.pit_scene && app_.gpu() && field_ && field_->lines().has(sim::ai::CourseLines::kPitStop)) {
         const std::optional<Bytes> file = read_pit_file(*app_.vfs(), "pit/pit_001");
         if (!file) return;
@@ -1801,6 +1810,7 @@ void RaceWorld::open_pit_scene() {
 
 void RaceWorld::step_pit_scene() {
     Impl& m = *impl_;
+    m.pit_sounds.clear(); // a seek can run many steps without presenting any of them
     if (!m.pit_scene || !pits_ || !field_) return;
     const std::span<const race::CarState> now = sim_->cars();
     const auto& stop = field_->lines().line(sim::ai::CourseLines::kPitStop);
@@ -1808,10 +1818,9 @@ void RaceWorld::step_pit_scene() {
     for (size_t i = 0; i < m.pit_cars.size(); ++i) {
         race::PitScene::Car& c = m.pit_cars[i];
         const sim::ai::PitCar& pc = pits_->car(i);
-        if (const int stage = pits_->in_stretch(i, field_->lines().lap()) ? pit_stage(i) : 0; stage != c.stage) {
-            LOG_INFO("Drive: car %zu's pit stop: stage %d to %d (service %03X, hold %03X)", i, c.stage, stage, pc.service, pc.hold);
-            c.stage = stage;
-        }
+        c.stage = pits_->in_stretch(i, field_->lines().lap()) ? pit_stage(i) : 0;
+        if (const int was = m.pit_scene->stage(i); was != c.stage)
+            LOG_INFO("Drive: car %zu's pit stop: stage %d to %d (service %03X, hold %03X)", i, was, c.stage, pc.service, pc.hold);
         c.kind = u8(field_->kind(i));
         c.service = pc.service;
         c.refuelling = refuelling(i);
@@ -2027,21 +2036,19 @@ void RaceWorld::present(std::span<const race::CarState> cars, std::span<const au
 }
 void RaceWorld::present(std::span<const race::CarState> cars, const audio::SoundListener* camera, int target, bool live, const sim::Session* heard) {
     Impl& m = *impl_;
-    m.pit_live = live;
+    m.live_cars = live;
     effects_.step();
     if (camera && m.sound) {
         m.sound->set_more_cameras(m.more_cameras);
         if (live && session_) m.sound->update(*session_, *camera, target);
         else if (heard) m.sound->update(*heard, *camera, target);
         else m.sound->update(cars, *camera, target);
-        // The pit scene of the car shown (0x3CFA98 through 0x35BE38): the stop's "tires on" bit (F +0x4B8 0x200) taken
-        // and cleared, the jack let down.
-        if (live && pits_ && target >= 0 && size_t(target) < car_visuals_.size()) {
-            sim::ai::PitCar& pc = pits_->car(size_t(target));
-            if (pc.service & 0x200) pc.service = u16(pc.service ^ 0x200), m.sound->pit_effect("jackdown");
+        // In the race, acknowledge the stop's "tires on" bit (0x3CFA98 through 0x35BE38). Playback only reads it.
+        if (live && pits_ && target >= 0 && size_t(target) < car_visuals_.size()) pits_->car(size_t(target)).service &= u16(~0x200);
+        const bool hear_pit = (live || playing_) && target == m.pit_shown && m.pit_scene;
+        if (hear_pit)
             for (const char* name : m.pit_sounds) m.sound->pit_effect(name);
-        }
-        m.sound->refueling(live && m.pit_scene && m.pit_scene->hose());
+        m.sound->refueling(hear_pit && m.pit_scene->hose());
     }
     // A mod course's weather sounds: the rain's hiss while the race's sound plays, a peal of thunder for each strike whose
     // thunder time the weather's clock passed since the last picture (none across a jump).
@@ -2557,8 +2564,24 @@ RaceWorld::Scene RaceWorld::collect(std::span<const race::CarState> cars, const 
     race::CarVisual::LodView near_view = lod_view;
     near_view.k *= 1.0e4f, near_view.nearest = true; // (the k: their drivers too)
     if (all_nearest()) lod_view = near_view;
+    // The wheel blur (GT4's main car pass, 0x340950: not the split screen's halves; a headset's eyes neither, ours): the
+    // wheels' movement on this view's screen, the camera's car smearing its wheels' faces.
+    const render::Mat4 view_proj = render::perspective(pose.fovy(aspect), aspect, 0.1f, 100.0f) * pose.view;
+    race::CarVisual::LodView ghost_view = lod_view; // (the ghost: the player's car again, whose wheels' place it keeps)
+    if (!split && !m.eyes && aspect > 0.0f) {
+        // (each car's own record of its wheels' places, LodView::hubs: the first frame a wheel is seen again, after a
+        // split screen, a headset, an on-board view hiding the car or the car out of the view, has no camera term)
+        if (m.hub_tracks.size() < cars.size()) m.hub_tracks.resize(cars.size());
+        lod_view.view_proj = near_view.view_proj = &view_proj;
+        // (the displayed frames' time, smoothed, as the motion blur's; a recording's frames: the physics step)
+        const float frame_dt = app_.scripted() ? setup_.rate.length() : cinema_ema_dt_;
+        lod_view.moved_scale = near_view.moved_scale = (1.0f / 60.0f) / std::clamp(frame_dt, 1.0f / 240.0f, 0.1f);
+    }
     race::CarVisual::LodView own_view = lod_view;
     own_view.limit *= 0.5f;
+    own_view.focus = true;
+    race::CarVisual::LodView near_own = near_view;
+    near_own.focus = true;
     const auto view_of = [&](size_t i) -> const race::CarVisual::LodView& { return i == focus ? own_view : lod_view; };
     // High car detail ([video] car_detail = high, ours; the shared engine's render/detail_plan.h): the room the frame rate
     // leaves goes to the cars' nearest models here, and to their showroom rims' copies once the items are made. The one view's
@@ -2587,7 +2610,7 @@ RaceWorld::Scene RaceWorld::collect(std::span<const race::CarState> cars, const 
     const auto add_ghost = [&] {
         ghost_due = false;
         const size_t first = m.items.size();
-        car_visuals_[0]->add_items(m.items, *ghost_state_, pose.eye, 0.0f, &lod_view);
+        car_visuals_[0]->add_items(m.items, *ghost_state_, pose.eye, 0.0f, &ghost_view);
         set_lamp(m.items, first, m.ghost_ramp);
         set_ghost_share(m.items, first, ghost_share_, v.frame);
         light_items(m.items, first, m.ghost_light);
@@ -2596,15 +2619,19 @@ RaceWorld::Scene RaceWorld::collect(std::span<const race::CarState> cars, const 
         if (ghost_due && render::dot(RVec{cars[i].position.x, cars[i].position.y, cars[i].position.z}, ahead) < ghost_at) add_ghost();
         if (int(i) == hidden) continue;
         const size_t first = m.items.size();
-        const race::CarVisual::LodView& lod_view_of = m.detail.nearest(i) ? near_view : view_of(i);
+        race::CarVisual::LodView lod_view_of = m.detail.nearest(i) ? (i == focus ? near_own : near_view) : view_of(i);
+        if (lod_view_of.view_proj) lod_view_of.hubs = &m.hub_tracks[i], lod_view_of.frame = v.frame;
         m.add_drivers(m.items, i, cars[i], pose.eye, &lod_view_of);
-        car_visuals_[i]->add_items(m.items, cars[i], pose.eye, dt, &lod_view_of, !(m.pit_live && m.pit_scene && int(i) == m.pit_shown && m.pit_scene->wheels_off(i)), m.motion(i));
+        // The pit scene runs in the race and in playback of its log. Car states alone have no crew.
+        const bool pit = (m.live_cars || playing_) && i == focus && m.pit_scene && m.pit_scene->active(i);
+        const bool wheels = !(pit && m.pit_scene->wheels_off(i));
+        const auto body_items = car_visuals_[i]->add_items(m.items, cars[i], pose.eye, dt, &lod_view_of, wheels, m.motion(i));
         m.detail.add_items(i, first, m.items.size());
         set_lamp(m.items, first, m.brake_ramp(i, cars[i]));
         if (const float a = car_alpha(i); a < 1)
             for (size_t k = first; k < m.items.size(); ++k) m.items[k].alpha = a;
-        if (m.pit_live && int(i) == m.pit_shown) m.add_pit_crew(m.items, i, *car_visuals_[i]);
-        if (m.pit_live && m.license_live && i == 0 && m.license_scene) m.license_scene->add_items(m.items);
+        if (pit) m.add_pit_crew(m.items, i, *car_visuals_[i]);
+        if (m.live_cars && m.license_live && i == 0 && m.license_scene) m.license_scene->add_items(m.items);
         light_items(m.items, first, m.lights[i]);
         // The flames at its exhaust ends, in the body's frame.
         if (const race::ExhaustFlames* f = flames_of(i); f) m.flame_look->add_flame_items(m.items, car_visuals_[i]->body_matrix(cars[i]), car_visuals_[i]->exhaust_ends(), *f);
@@ -2616,24 +2643,7 @@ RaceWorld::Scene RaceWorld::collect(std::span<const race::CarState> cars, const 
                 m.prev_car_valid.resize(i + 1, 0);
             }
             const render::Mat4 cur_body = car_visuals_[i]->body_matrix(cars[i]);
-            const bool has_prev = m.prev_car_valid[i] != 0;
-            const render::Mat4 body_delta = has_prev ? (m.prev_car_body[i] * render::affine_inverse(cur_body)) : render::Mat4::identity();
-            const render::GpuModel* csm_body = car_visuals_[i]->csm_body_model();
-            const bool has_csm_body = csm_body && csm_body->valid();
-            bool replaced_body = false;
-            for (size_t k = first; k < m.items.size(); ++k) {
-                // With the car's own caster (csm_body_model) the body's items (the depth pre-pass ones) cast no shadow
-                // in the shadow maps, the caster does; the wheels and a fitted wing, other models, cast their own.
-                const bool is_body_mesh = has_csm_body && m.items[k].depth_prepass;
-                replaced_body |= is_body_mesh;
-                m.items[k].cinema_class = is_body_mesh ? 1 : 3;
-                if (has_prev) m.items[k].prev_transform = body_delta * m.items[k].transform;
-            }
-            if (replaced_body && skip_cast_shadow) {
-                render::DrawItem caster{csm_body, cur_body, 0};
-                caster.cinema_class = 2; // (in the shadow maps only)
-                m.items.push_back(caster);
-            }
+            body_items.mark_for_lighting(m.items, first, cur_body, m.prev_car_valid[i] ? &m.prev_car_body[i] : nullptr, skip_cast_shadow);
             m.prev_car_body[i] = cur_body;
             m.prev_car_valid[i] = 1;
         } else if (i < m.prev_car_valid.size()) {
