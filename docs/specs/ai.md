@@ -423,27 +423,31 @@ for a race of more than six cars, never for one of six or fewer) changes this:
   0.35 m off, by where its line stands at the aim (a player's car: its own place across the road); with no road or no room there,
   the car partly behind lifts and brakes, to no less than 65% of the other's speed;
 - passing: a slower car straight ahead, within 6 m or two and a half seconds' closing and not before a corner, is passed by
-  moving the aim out as far as it takes, to the side that takes the least and is free, the throttle kept;
+  moving the aim out as far as it takes for 1.2 m between the bodies, to the side that takes the least and is free, the
+  throttle kept;
 - the line: one with nobody beside on that side, no other driver on it from 8 m behind to 8 m and two seconds' closing ahead, and
   1.5 m or more from the driver's own 25 m on. No lift behind a car. It does not go back to the main line across a car behind on
   that side;
 - the brakes: with the car ahead, while it brakes and the gap less 2 m is shorter than the two speeds need, at 8 m/s² or
   what the car's own braking for the next corner takes, the more of them; and for any
-  car ahead when the closing speed needs more than 5 m/s² to be lost in the gap less 1 m (12 m/s² on its way past one). That
+  car ahead when the closing speed needs more than 5 m/s² to be lost in the gap less 1 m (12 m/s² on its way past one, if at
+  0.8 m a second across it is beside it by the time it is reached). That
   speed is the difference of the cars' own speeds, not of their speeds along the course: on the inside of a tight bend the
   latter is up to twice the car's own, and a driver would brake for a car that is leaving it. The
   program's following speed, 5 km/h under the car ahead's and no more than the next corner's, is kept only while it closes at
   more than 1 m/s within 3 m;
+- into a bend, with a car wholly ahead on its brakes up to 5.5 m to the side, the brakes as if it were on the same line (12 m/s²):
+  both make for the inside;
 - covering: two drivers of three, on a straight with a car 4 to 20 m behind that gains, move once to the line inside the next
   corner if it is free, and stay there for 2.5 s;
 - no slower arcs with a car beside;
 - after going off the road, the corners taken 2% slower each time, to 12% at most.
 
 Measured headless (`gt4tool ai <disc> <course> <12 cars> <laps> asgame [rolling=80] crowd=0|1`) at Motorland, Fuji '90s, Le Mans,
-the Mini ring and El Capitan, six starting orders each: contacts between cars 1639 to 504, changes of place 716 to
-1171, spins 36 and 36, wall hits 128 to 145, times off the road 363 to 509 (most of them at Motorland, whose arcs some of these
+the Mini ring and El Capitan, six starting orders each: contacts between cars 1639 to 460, changes of place 716 to
+1078, spins 36 and 36, wall hits 128 to 151, times off the road 363 to 450 (most of them at Motorland, whose arcs some of these
 cars do not hold alone). With a stand-in for the player among them (`pad=2`), outside the corners and their braking,
-the cars behind it are at full throttle 82% of the time (97% with nobody ahead).
+the cars behind it are at full throttle 81% of the time (97% with nobody ahead).
 
 ## 7. Pace
 

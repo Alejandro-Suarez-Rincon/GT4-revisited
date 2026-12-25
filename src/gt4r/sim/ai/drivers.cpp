@@ -1539,7 +1539,8 @@ float Field::off_line(size_t car, int line) const {
 
 // Room for the cars beside: each car overlapping this one or about to (half a second's closing), on the side it is, by where its
 // line (a player's car: its place across the road) stands at this driver's aim; the aim is moved so that the bodies pass 0.35 m
-// apart. A slower car straight ahead, but not before a corner: out to the side that takes the least and is free, past it.
+// apart. A slower car straight ahead, but not before a corner: out to the side that takes the least and is free, past it with
+// 1.2 m between them (turned in a bend, the bodies take more of the road).
 std::optional<Field::Room> Field::crowd_room(const Driver& d, F look, F ax, F ay) const {
     const ex::Car& c = session_->record(d.car);
     const F heading = line_heading(d, CourseLines::kMain, course_s(d.car) + look);
@@ -1547,7 +1548,7 @@ std::optional<Field::Room> Field::crowd_room(const Driver& d, F look, F ax, F ay
     F mx, my;
     target(d, CourseLines::kMain, look, mx, my);
     float left = 0, right = 0; // the shift each side asks for: to the right (>= 0) for cars on the left, to the left (<= 0) for those on the right
-    bool ahead = false, passing = false;
+    bool ahead = false, passing = false, clear = true;
     F pace;
     // On the road and clear of the others at a shift of the aim.
     const auto free_at = [&](float shift, size_t but) {
@@ -1582,11 +1583,13 @@ std::optional<Field::Room> Field::crowd_room(const Driver& d, F look, F ax, F ay
             const float e = off_line(j, CourseLines::kMain);
             bx = mx + F(e * lx), by = my + F(e * ly);
         }
-        const float apart = (bx - ax).host() * lx + (by - ay).host() * ly, need = wide + 0.35f;
+        const float apart = (bx - ax).host() * lx + (by - ay).host() * ly, need = wide + (pass && closing > 1 ? 1.2f : 0.35f);
         if (pass) {
             // Out to the side it is already on or, with no room there, the other.
             const float to_left = apart - need, to_right = apart + need;
             const bool go_left = std::fabs(to_left) < std::fabs(to_right);
+            // (0.8 m a second across, as they do in a bend: not beside it yet when it is reached)
+            if ((wide + 0.15f - std::fabs(v)) * closing > 0.8f * std::max(0.0f, u - front - 0.5f)) clear = false;
             const float first = go_left ? std::min(to_left, 0.0f) : std::max(to_right, 0.0f), second = go_left ? std::max(to_right, 0.0f) : std::min(to_left, 0.0f);
             if (std::fabs(first) < 4 && (first == 0 || free_at(first, j))) (first < 0 ? right : left) = first, passing = true;
             else if (std::fabs(second) < 4 && (second == 0 || free_at(second, j))) (second < 0 ? right : left) = second, passing = true;
@@ -1600,7 +1603,7 @@ std::optional<Field::Room> Field::crowd_room(const Driver& d, F look, F ax, F ay
     }
     if (left == 0 && right == 0 && !passing) return {};
     Room r;
-    r.passing = passing, r.pace = pace;
+    r.passing = passing, r.pace = pace, r.clear = clear;
     const float shift = std::clamp(left + right, -4.0f, 4.0f);
     r.shift = F(shift);
     // On the road there, and not between two.
@@ -1791,8 +1794,8 @@ void Field::decide(Driver& d) {
         ax = ax + (ox - ax) * d.blend;
         ay = ay + (oy - ay) * d.blend;
     }
-    bool squeezed = false, passing = false; // (ours: no room beside the car next to it; on its way past one)
-    F pace;                                 // (the speed of the car it has no room beside)
+    bool squeezed = false, passing = false, clear = true; // (ours: no room beside the car next to it; on its way past one, and beside it in time)
+    F pace;                                               // (the speed of the car it has no room beside)
     // The aim's sideways offset (T[5]).
     if (t.offset_flags && d.state == 0) {
         F o;
@@ -1835,7 +1838,7 @@ void Field::decide(Driver& d) {
             else if (lim < o) o = lim;
         }
         if (crowd_ && d.kind == 0 && (d.control == 1 || d.control == 2))
-            if (const std::optional<Room> room = crowd_room(d, look, ax, ay)) o = room->shift, squeezed = room->none, passing = room->passing, pace = room->pace;
+            if (const std::optional<Room> room = crowd_room(d, look, ax, ay)) o = room->shift, squeezed = room->none, passing = room->passing, pace = room->pace, clear = room->clear;
         const F step = t.offset_rate * c.dt, cur = d.offset;
         if (cur < o) {
             const F nx = cur + step;
@@ -2038,11 +2041,22 @@ void Field::decide(Driver& d) {
         if (crowd_ && d.kind == 0 && d.state == 0 && z.threat >= 0 && k::zero < z.threat_rate) {
             const ex::Car& lead = session_->record(size_t(z.threat));
             const F rate = c.fwd.x * lead.fwd.x + c.fwd.y * lead.fwd.y < k::zero ? v + lead.speed : v - lead.speed; // (a car turned around: coming)
-            if (k::zero < rate && F(passing && !squeezed ? 24.0f : 10.0f) * (z.threat_gap - k::one) < rate * rate) d.throttle = k::zero, d.brake = k::one;
+            if (k::zero < rate && F(passing && !squeezed && clear ? 24.0f : 10.0f) * (z.threat_gap - k::one) < rate * rate) d.throttle = k::zero, d.brake = k::one;
             float slow = 16; // (twice 8 m/s2, or what the car's own braking for the next corner takes: a racing car's is twice that)
             if (d.next_kind != 0 && d.v_next < v && d.brake_dist > 1) slow = std::clamp(((v * v - d.v_next * d.v_next).host()) / d.brake_dist, 16.0f, 60.0f);
             if (k::half < lead.brake_pedal && F(slow) * (z.threat_gap - k::two) < v * v - lead.speed * lead.speed) d.throttle = k::zero, d.brake = k::one;
         }
+        // Ours: into a bend beside the line of a car ahead that is on its brakes: both make for the inside, so the one wholly behind
+        // brakes with it (12 m/s2, 2 m kept).
+        if (crowd_ && d.kind == 0 && d.state == 0 && d.next_kind != 0 && (d.status == 1 || d.status == 2) && d.brake == F())
+            for (size_t j = 0; j < drivers_.size(); ++j) {
+                const ex::Car& lead = session_->record(j);
+                if (j == d.car || lead.ghost || !(k::half < lead.brake_pedal) || !(lead.speed < v) || std::fabs((lead.pos.z - c.pos.z).host()) > 4) continue;
+                const float dx = (lead.pos.x - c.pos.x).host(), dy = (lead.pos.y - c.pos.y).host();
+                const float gap = c.fwd.x.host() * dx + c.fwd.y.host() * dy - (c.p.body_front + lead.p.body_rear).host();
+                if (gap < 0 || gap > 15 || std::fabs(c.lat.x.host() * dx + c.lat.y.host() * dy) > 5.5f) continue;
+                if (24 * std::max(0.0f, gap - 2) < (v * v - lead.speed * lead.speed).host()) d.throttle = k::zero, d.brake = k::one;
+            }
         // Ours: no room beside the car next to it, so back behind it; not to a stop, in the middle of the field.
         if (squeezed && pace * F(0.65f) < v) {
             d.throttle = k::zero;
