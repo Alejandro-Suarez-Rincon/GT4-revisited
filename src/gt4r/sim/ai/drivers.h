@@ -486,6 +486,8 @@ private:
         bool wait = false, soon = false; // (soon: within 1.5 s)
     };
     std::optional<Return> crowd_return(const Driver& d, float look) const;
+    // Whether a wall stands between a car and a point that far from it (along x and y).
+    bool walled(size_t car, float bx, float by) const;
     std::optional<Room> crowd_room(const Driver& d, gt3r::ee::F look, gt3r::ee::F ax, gt3r::ee::F ay) const;
     bool request_line(Driver& d, int line, bool at_once);
     // 0x46B480: line k's place at course distance s (any lap), from the span around point `hint`; false (the outputs
@@ -540,6 +542,7 @@ private:
     Band band_;
     u8 limit_player_ = 0, limit_computer_ = 0;
     std::array<u32, 24> soft_{}; // a material's soft flag (the program's table)
+    std::array<bool, 32> rough_{}; // (ours, a bigger field's: the surfaces beside the road; on a loose course those its line does not run on)
 
     friend struct gt4r::sim::suspend::FieldAccess;
 };

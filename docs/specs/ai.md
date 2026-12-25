@@ -444,6 +444,9 @@ for a race of more than six cars, never for one of six or fewer) changes this:
   drivers go, but as racing's rules ask, out of the others' way. While a car on the road comes to where it is within 3 s it runs
   along outside the road's edge, off the throttle; then in at a small angle (0.16 across to 1 along). One turned around there does
   not set off while another is within 1.5 s;
+- turned around (the recovery's states), it makes for the first point of the line, 40 m on or nearer, with no wall in the way: in
+  Citta di Aria's blind bays the program's drivers push at the end of one for good;
+- on dirt and snow the road is what the line runs on, whatever the program calls soft;
 - the tires' wear in the braking: the rear ones' too where they are the more worn, for two fifths of it. The program's driver goes
   by the steered wheels alone, and on worn rear tires brakes at the new ones' point;
 - covering: two drivers of three, on a straight with a car 4 to 20 m behind that gains, move once to the line inside the next

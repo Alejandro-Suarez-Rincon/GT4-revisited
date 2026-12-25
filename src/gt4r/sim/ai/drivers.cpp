@@ -1253,7 +1253,16 @@ void Field::bspec_experience(Driver& d, int table, F v) {
     else add(0x30 + 2 * half, 0x1000 / 3), add(0x38 + 2 * half, 0x2000 / 3);
 }
 
-void Field::set_crowd(bool on) { crowd_ = on && !prologue_; }
+void Field::set_crowd(bool on) {
+    crowd_ = on && !prologue_;
+    for (size_t m = 0; m < rough_.size(); ++m) rough_[m] = m < std::size(soft_) && soft_[m] != 0;
+    if (!crowd_ || !session_->loose()) return;
+    for (float s = 0; s < lines_.lap(); s += 5) {
+        CourseLines::StartPlace p;
+        GroundHit g;
+        if (lines_.start_place(CourseLines::kMain, F(s), false, p) && session_->ground().under({p.x.host(), p.h.host() + 2, -p.y.host()}, g)) rough_[g.material & 31] = false;
+    }
+}
 
 void Field::set_shadow(size_t car) {
     Driver* d = car < drivers_.size() ? drivers_[car].get() : nullptr;
@@ -1565,7 +1574,7 @@ std::optional<Field::Room> Field::crowd_room(const Driver& d, F look, F ax, F ay
         GroundHit h;
         const float x = (c.pos.x + ax).host() + lx * shift, y = (c.pos.y + ay).host() + ly * shift;
         const float edge = shift < 0 ? -1.0f : 1.0f;
-        if (!session_->ground().under({x + lx * edge, c.pos.z.host() + 1, -(y + ly * edge)}, h) || soft_[h.material & 31]) return false;
+        if (!session_->ground().under({x + lx * edge, c.pos.z.host() + 1, -(y + ly * edge)}, h) || rough_[h.material & 31]) return false;
         for (size_t j = 0; j < drivers_.size(); ++j) {
             if (j == d.car || j == but) continue;
             const ex::Car& o = session_->record(j);
@@ -1621,7 +1630,7 @@ std::optional<Field::Room> Field::crowd_room(const Driver& d, F look, F ax, F ay
     // On the road there, and not between two.
     GroundHit h;
     const Vec3 at{(c.pos.x + ax).host() + lx * shift * 1.3f, c.pos.z.host() + 1, -((c.pos.y + ay).host() + ly * shift * 1.3f)};
-    const bool on = session_->ground().under(at, h) && !soft_[h.material & 31];
+    const bool on = session_->ground().under(at, h) && !rough_[h.material & 31];
     if (!on) r.shift = F(shift * 0.4f);
     r.none = ahead && (!on || (left > 0 && right < 0));
     return r;
@@ -1635,7 +1644,7 @@ std::optional<Field::Return> Field::crowd_return(const Driver& d, float look) co
     const auto off = [&](size_t car) {
         const ex::Car& c = session_->record(car);
         int n = 0;
-        for (int w = 0; w < 4; ++w) n += soft_[c.g[size_t(w)].material & 31] != 0;
+        for (int w = 0; w < 4; ++w) n += rough_[c.g[size_t(w)].material & 31];
         return n >= 3;
     };
     if (!off(d.car)) return {};
@@ -1664,7 +1673,7 @@ std::optional<Field::Return> Field::crowd_return(const Driver& d, float look) co
         const float ex = gt3r::ee::cos(there).host() * side, ey = gt3r::ee::sin(there).host() * side;
         float a = 0;
         for (GroundHit g; a < 25; a += 0.5f)
-            if (!session_->ground().under({px.host() + ex * (a + 0.5f), ph.host() + 2, -(py.host() + ey * (a + 0.5f))}, g) || soft_[g.material & 31]) break;
+            if (!session_->ground().under({px.host() + ex * (a + 0.5f), ph.host() + 2, -(py.host() + ey * (a + 0.5f))}, g) || rough_[g.material & 31]) break;
         return a;
     };
     const float outside = std::fabs(across) - edge_at(s), next = edge_at(s + F(look));
@@ -1673,6 +1682,22 @@ std::optional<Field::Return> Field::crowd_return(const Driver& d, float look) co
     else r.across = std::max(0.0f, next + outside - look * 0.16f);
     r.across *= side, r.side = side;
     return r;
+}
+
+bool Field::walled(size_t car, float bx, float by) const {
+    const ex::Car& c = session_->record(car);
+    const course::Runway& road = session_->ground().road();
+    const float x = c.pos.x.host(), y = c.pos.y.host(), z = c.pos.z.host();
+    for (const auto& [i, j] : road.wall_segments()) {
+        const course::Vec3 &p = road.wall_vertices[i].pos, &q = road.wall_vertices[j].pos;
+        const float px = p.x - x, py = -p.z - y, qx = q.x - x, qy = -q.z - y;
+        if (std::min(std::fabs(px), std::fabs(qx)) > 60 || std::min(std::fabs(py), std::fabs(qy)) > 60 || std::fabs(p.y - z) > 6) continue; // (far off, or another level's)
+        // Each one's ends on different sides of the other.
+        const float a = bx * py - by * px, b = bx * qy - by * qx;
+        const float e = (qy - py) * px - (qx - px) * py, f = (qx - px) * (by - py) - (qy - py) * (bx - px);
+        if ((a > 0) != (b > 0) && (e > 0) != (f > 0)) return true;
+    }
+    return false;
 }
 
 // Whether `line`, to the right or left of the driver's own, can be changed to: nobody beside on that side, no other driver on it
@@ -1838,6 +1863,13 @@ void Field::decide(Driver& d) {
     d.look = look.host();
     F ax, ay;
     look = target(d, d.line, look, ax, ay);
+    // Ours: a car turned around makes for the line where it can get to it, not through a wall (in a street's blind bay the program's
+    // drivers push at its end for good).
+    if (crowd_ && d.control == 2 && d.kind == 0 && d.state != 0)
+        for (const float nearer : {20.0f, 12.0f, 6.0f, 0.0f, -8.0f}) {
+            if (!walled(d.car, ax.host(), ay.host())) break;
+            target(d, d.line, F(nearer), ax, ay);
+        }
     if (k::zero < d.blend) {
         F ox, oy;
         target(d, d.prev_line, look, ox, oy);
@@ -2302,7 +2334,7 @@ void Field::incidents_after(Driver& d) {
     d.was_wall = wall, d.was_car = car;
     bool off = true;
     for (const race::WheelState& w : st.wheels)
-        if (!w.on_ground || !soft_[w.material & 31]) off = false;
+        if (!w.on_ground || !(crowd_ ? rough_[w.material & 31] : soft_[w.material & 31] != 0)) off = false;
     if (off && !d.was_off) {
         ++d.inc.off_road;
         // Ours: a driver who has gone off takes the corners slower from then on, 2% each time to 12% at most.
