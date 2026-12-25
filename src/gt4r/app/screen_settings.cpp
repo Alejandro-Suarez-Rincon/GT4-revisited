@@ -261,7 +261,10 @@ private:
         case kControls: return controls(app);
         case kViews: return views(app);
         case kDisc: return disc(app);
-        default: return mod_.empty() ? mods(app) : mod(app);
+        default:
+            // Both the list and a mod's details show counts, including for disabled mods after a rescan.
+            if (app.vfs()) app.vfs()->list_textures();
+            return mod_.empty() ? mods(app) : mod(app);
         }
     }
 
@@ -367,7 +370,8 @@ private:
         const std::vector<settings::Resolution> sizes = settings::resolutions(automatic, v.dynamic_resolution ? std::max(automatic, gt3r::platform::dynamic_ceiling(pw, ph)) : automatic,
                                                                               gt3r::platform::supersample_limit(float(pw), float(ph)));
         names.clear();
-        for (const settings::Resolution& r : sizes) names.push_back(r.name);
+        const auto [picture_w, picture_h] = settings::race_picture_pixels(v.aspect, pw, ph); // (a split screen's views share it)
+        for (const settings::Resolution& r : sizes) names.push_back(settings::resolution_name(r, picture_w, picture_h)); // (its pixels beside the percent)
         rows_.choice("3D resolution", names, settings::resolution_index(sizes, v.render_scale), [set, sizes](size_t i) { set([&](auto& n) { n.render_scale = sizes[i].scale; }); }).enabled = app.gpu() != nullptr;
         std::string lowered = "Lowered when the GPU is too slow";
         if (const auto* d = app.dynamic_scale()) lowered += " (now " + settings::percent(d->scale()) + ")";

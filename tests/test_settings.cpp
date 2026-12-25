@@ -379,6 +379,21 @@ TEST(settings_resolutions) {
     r = resolutions(0.62f, 1.0f, 1.0f);
     CHECK_EQ(r.back().name, std::string("100%"));
     CHECK_EQ(r[resolution_index(r, std::nullopt)].name, std::string("Automatic (up to 100%)"));
+    // Its pixels beside a size: 300% of a 3840x2160 window is 11520x6480; Automatic and an unknown window: the name alone.
+    CHECK_EQ(resolution_name({3.0f, "300%"}, 3840, 2160), std::string("300% (11520x6480)"));
+    CHECK_EQ(resolution_name({0.75f, "75%"}, 2400, 1080), std::string("75% (1800x810)"));
+    CHECK_EQ(resolution_name({std::nullopt, "Automatic (100%)"}, 3840, 2160), std::string("Automatic (100%)"));
+    CHECK_EQ(resolution_name({1.0f, "100%"}, 0, 0), std::string("100%"));
+    // The race picture the percent applies to: the window's with fill, letterboxed with 16:9 or 4:3.
+    using gt3r::platform::Aspect;
+    CHECK(race_picture_pixels(Aspect::Fill, 2400, 1080) == std::make_pair(2400, 1080));
+    CHECK(race_picture_pixels(Aspect::Wide, 2400, 1080) == std::make_pair(1920, 1080));
+    CHECK(race_picture_pixels(Aspect::Classic, 3840, 2160) == std::make_pair(2880, 2160));
+    CHECK(race_picture_pixels(Aspect::Fill, 0, 0) == std::make_pair(0, 0));
+    const auto [wide_w, wide_h] = race_picture_pixels(Aspect::Wide, 2400, 1080);
+    CHECK_EQ(resolution_name({0.75f, "75%"}, wide_w, wide_h), std::string("75% (1440x810)"));
+    const auto [classic_w, classic_h] = race_picture_pixels(Aspect::Classic, 3840, 2160);
+    CHECK_EQ(resolution_name({3.0f, "300%"}, classic_w, classic_h), std::string("300% (8640x6480)"));
 }
 
 TEST(settings_game_area) {
@@ -393,9 +408,24 @@ TEST(settings_game_area) {
     DisplayPlace right;
     right.x = 600, right.anchor_x = 1 | 4 | 8;
     CHECK_EQ(place_x(right, true), 696.0f);
+    // The opening card's logo keeps its bottom right on the picture, even when touch pedals move the meters.
+    const DisplayRect logo = place_rect(kCourseLogo, 128, 64, false);
+    CHECK_EQ(logo.x + logo.w, 604.0f);
+    CHECK_EQ(logo.y + logo.h, 441.0f);
+    CHECK_EQ(place_rect(kCourseLogo, 128, 64, true).x, logo.x + 96);
     set_wide_push(anchor_push(wide));
     CHECK(std::fabs(place_x(right, true) - (600 + anchor_push(wide))) < 1e-3f);
     CHECK_EQ(place_x(right, false), 600.0f);
+    take_lower_box(true);
+    set_touch_shift(180, 0);
+    const DisplayRect phone = place_rect(kCourseLogo, 128, 64, true);
+    CHECK(std::fabs(phone.x - logo.x - anchor_push(wide)) < 1e-3f);
+    CHECK_EQ(phone.y, logo.y);
+    CHECK_EQ(take_lower_box(true).w, 0.0f);
+    right.y = 420;
+    CHECK(std::fabs(place_x(right, true) - (600 + anchor_push(wide) - 180)) < 1e-3f);
+    take_lower_box(true);
+    set_touch_shift(0, 0);
     set_wide_push(96.0f);
     // A picture narrower than 4:3 (fill on a screen squarer than 4:3): the canvas fits its width, in the middle, with room above
     // and below; at 4:3 and wider it is 360 tall with none.
