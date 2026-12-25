@@ -479,6 +479,13 @@ private:
         gt3r::ee::F shift, pace; // (pace: the slowest of the cars beside that are partly ahead)
         bool none = false, passing = false, clear = true; // (passing: past a car ahead; clear: beside it by the time it is reached)
     };
+    // The way back of a car off the road: the place across the road to make for `look` ahead (metres from the main line, to the
+    // right); nullopt on the road. `wait`: a car comes that it would get in the way of.
+    struct Return {
+        float across = 0, side = 1; // (side: of the line it is on, 1 the right)
+        bool wait = false, soon = false; // (soon: within 1.5 s)
+    };
+    std::optional<Return> crowd_return(const Driver& d, float look) const;
     std::optional<Room> crowd_room(const Driver& d, gt3r::ee::F look, gt3r::ee::F ax, gt3r::ee::F ay) const;
     bool request_line(Driver& d, int line, bool at_once);
     // 0x46B480: line k's place at course distance s (any lap), from the span around point `hint`; false (the outputs

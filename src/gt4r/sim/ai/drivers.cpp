@@ -813,6 +813,16 @@ F Field::braking(Driver& d) {
             for (int w = 0; w < int(d.lay.count) && w < 4; ++w)
                 if (gt3r::s8(d.lay.fore_aft[size_t(w)]) > 0) sum = sum + c.w[size_t(w)].wear_grip, ++k;
             if (k) mu = (mu * sum) / int_f(k);
+            // Ours: the other axle's too where they are the more worn, for the two fifths of the braking they do (the program's driver
+            // goes by the steered ones alone, and brakes at the new tires' point on worn rear ones).
+            if (crowd_ && k && session_->wear_on()) {
+                F rest;
+                int n = 0;
+                for (int w = 0; w < int(d.lay.count) && w < 4; ++w)
+                    if (gt3r::s8(d.lay.fore_aft[size_t(w)]) <= 0) rest = rest + c.w[size_t(w)].wear_grip, ++n;
+                const float front = (sum / int_f(k)).host(), rear = n ? (rest / int_f(n)).host() : front;
+                if (rear < front && front > 0) mu = mu * F(0.6f + 0.4f * rear / front);
+            }
         }
         const F vn = d.v_next;
         const F e = q.crest ? zero : d.p.aero_bonus;
@@ -1574,7 +1584,9 @@ std::optional<Field::Room> Field::crowd_room(const Driver& d, F look, F ax, F ay
         const float u = c.fwd.x.host() * dx + c.fwd.y.host() * dy, v = c.lat.x.host() * dx + c.lat.y.host() * dy;
         const float front = (c.p.body_front + o.p.body_rear).host(), rear = (c.p.body_rear + o.p.body_front).host(), wide = ((c.p.body_width + o.p.body_width) * kHalf).host();
         const float closing = (c.speed - o.speed).host();
-        const bool pass = d.status != 1 && d.status != 2 && d.status != 5 && u > front && closing > 0.5f && u - front < std::max(6.0f, closing * 2.5f) && std::fabs(v) < wide + 0.6f;
+        // (into a bend it stays beside a car it has the inside of, no other)
+        const bool inner = (d.status == 1 || d.status == 2) && d.next_kind != 0 && (d.next_kind == 2) == (v < 0) && std::fabs(v) > wide * 0.6f && u - front < 6;
+        const bool pass = ((d.status != 1 && d.status != 2) || inner) && d.status != 5 && u > front && closing > 0.5f && u - front < std::max(6.0f, closing * 2.5f) && std::fabs(v) < wide + 0.6f;
         if (!pass && (u > front + std::max(1.0f, closing * 0.5f) || u < -rear * 0.8f || std::fabs(v) > wide + 3)) continue;
         if (!pass && std::fabs(v) < wide * 0.6f && u > front) continue; // (straight ahead: a car to brake for)
         F bx, by;
@@ -1612,6 +1624,54 @@ std::optional<Field::Room> Field::crowd_room(const Driver& d, F look, F ax, F ay
     const bool on = session_->ground().under(at, h) && !soft_[h.material & 31];
     if (!on) r.shift = F(shift * 0.4f);
     r.none = ahead && (!on || (left > 0 && right < 0));
+    return r;
+}
+
+// A car off the road (three wheels or more on what is not paved, its middle 2.5 m past the edge) goes back as racing's rules ask: not
+// in the way of the others. While one on the road comes to where it is within 3 s it runs along outside the road's edge, then in at a
+// small angle (0.16 across to 1 along), until it is on the road; the program's drivers steer straight at the line. Its aim's offset
+// (4.3 m, more than any car's room takes) tells that it is on its way.
+std::optional<Field::Return> Field::crowd_return(const Driver& d, float look) const {
+    const auto off = [&](size_t car) {
+        const ex::Car& c = session_->record(car);
+        int n = 0;
+        for (int w = 0; w < 4; ++w) n += soft_[c.g[size_t(w)].material & 31] != 0;
+        return n >= 3;
+    };
+    if (!off(d.car)) return {};
+    const ex::Car& c = session_->record(d.car);
+    const F s = course_s(d.car);
+    F x, y, h;
+    if (!place(CourseLines::kMain, d.next, s, x, y, h)) return {};
+    const F heading = line_heading(d, CourseLines::kMain, s);
+    const float across = (c.pos.x - x).host() * gt3r::ee::cos(heading).host() + (c.pos.y - y).host() * gt3r::ee::sin(heading).host();
+    const float v = c.speed.host(), lap = lines_.lap(), side = across < 0 ? -1.0f : 1.0f;
+    Return r;
+    for (size_t j = 0; j < drivers_.size() && !r.soon; ++j) {
+        if (j == d.car || !drivers_[j] || session_->record(j).ghost || off(j)) continue;
+        float behind = (s - course_s(j)).host();
+        if (behind > lap * 0.5f) behind -= lap;
+        else if (behind < lap * -0.5f) behind += lap;
+        const float gain = session_->record(j).speed.host() - v;
+        const bool beside = behind > -8 && behind < 10, comes = behind > 0 && behind < 200 && gain > 1;
+        r.wait = r.wait || beside || (comes && (behind - 5) / gain < 3), r.soon = beside || (comes && (behind - 5) / gain < 1.5f);
+    }
+    // The road's edge on this side of the line, here and `look` ahead (the line goes from one side of the road to the other).
+    const auto edge_at = [&](F at) {
+        F px, py, ph;
+        if (!place(CourseLines::kMain, d.next, at, px, py, ph)) return 0.0f;
+        const F there = line_heading(d, CourseLines::kMain, at);
+        const float ex = gt3r::ee::cos(there).host() * side, ey = gt3r::ee::sin(there).host() * side;
+        float a = 0;
+        for (GroundHit g; a < 25; a += 0.5f)
+            if (!session_->ground().under({px.host() + ex * (a + 0.5f), ph.host() + 2, -(py.host() + ey * (a + 0.5f))}, g) || soft_[g.material & 31]) break;
+        return a;
+    };
+    const float outside = std::fabs(across) - edge_at(s), next = edge_at(s + F(look));
+    if (outside < 2.5f && std::fabs(d.offset.host()) < 4.1f) return {};
+    if (r.wait) r.across = next + std::max(1.6f, outside - look * 0.35f);
+    else r.across = std::max(0.0f, next + outside - look * 0.16f);
+    r.across *= side, r.side = side;
     return r;
 }
 
@@ -1850,6 +1910,17 @@ void Field::decide(Driver& d) {
         ax = ax + d.offset * c.lat.x;
         ay = ay + d.offset * c.lat.y;
     }
+    // Ours: off the road, the way back.
+    std::optional<Return> back;
+    if (crowd_ && d.kind == 0 && d.control == 2 && d.state != 1 && !holding) {
+        const F far = F(std::max(12.0f, v.host() * 0.9f));
+        if (back = crowd_return(d, far.host()); back && d.state == 0) {
+            d.offset = F(back->side * 4.3f);
+            const F there = line_heading(d, CourseLines::kMain, course_s(d.car) + far);
+            target(d, CourseLines::kMain, far, ax, ay);
+            ax = ax + F(back->across) * gt3r::ee::cos(there), ay = ay + F(back->across) * gt3r::ee::sin(there);
+        }
+    }
     d.aim_x = c.pos.x + ax, d.aim_y = c.pos.y + ay;
     if (d.control == 0 && (d.kind == 0 || c.hold != 0)) return;
     if (holding) return;
@@ -2067,6 +2138,9 @@ void Field::decide(Driver& d) {
                 if (gap < 0 || gap > 15 || std::fabs(c.lat.x.host() * dx + c.lat.y.host() * dy) > 5.5f) continue;
                 keep_under(std::sqrt(lead.speed.host() * lead.speed.host() + 24 * std::max(0.0f, gap - 2)));
             }
+        // Ours: off the road with cars coming, off the throttle; turned around there, not away while one is about to pass.
+        if (back && back->wait && d.state == 0) d.throttle = F(std::min(d.throttle.host(), 0.35f));
+        if (back && back->soon && d.state == 2 && v < k::kmh10 && -k::kmh10 < v) d.throttle = k::zero, d.brake = k::one;
         // Ours: no room beside the car next to it, so back behind it; not to a stop, in the middle of the field.
         if (squeezed && pace * F(0.65f) < v) {
             d.throttle = k::zero;

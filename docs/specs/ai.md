@@ -439,16 +439,23 @@ for a race of more than six cars, never for one of six or fewer) changes this:
   3 m;
 - into a bend, with a car wholly ahead on its brakes up to 5.5 m to the side, the brakes as if it were on the same line (12 m/s²):
   both make for the inside;
+- into a bend, a car that has the inside of the one ahead stays beside it (within 6 m); any other gives way;
+- off the road (`crowd_return`: three wheels on what is not paved, 2.5 m past its edge): not straight at the line, as the program's
+  drivers go, but as racing's rules ask, out of the others' way. While a car on the road comes to where it is within 3 s it runs
+  along outside the road's edge, off the throttle; then in at a small angle (0.16 across to 1 along). One turned around there does
+  not set off while another is within 1.5 s;
+- the tires' wear in the braking: the rear ones' too where they are the more worn, for two fifths of it. The program's driver goes
+  by the steered wheels alone, and on worn rear tires brakes at the new ones' point;
 - covering: two drivers of three, on a straight with a car 4 to 20 m behind that gains, move once to the line inside the next
   corner if it is free, and stay there for 2.5 s;
 - no slower arcs with a car beside;
 - after going off the road, the corners taken 2% slower each time, to 12% at most.
 
 Measured headless (`gt4tool ai <disc> <course> <12 cars> <laps> asgame [rolling=80] crowd=0|1`) at Motorland, Fuji '90s, Le Mans,
-the Mini ring and El Capitan, six starting orders each: contacts between cars 1639 to 446, changes of place 716 to
-1081, spins 36 to 37, wall hits 128 to 143, times off the road 363 to 472 (most of them at Motorland, whose arcs some of these
+the Mini ring and El Capitan, six starting orders each: contacts between cars 1639 to 455, changes of place 716 to
+1141, spins 36 to 17, wall hits 128 to 273, times off the road 363 to 697 (most of them at Motorland, whose arcs some of these
 cars do not hold alone). With a stand-in for the player among them (`pad=2`), outside the corners and their braking,
-the cars behind it are at full throttle 74% of the time (97% with nobody ahead).
+the cars behind it are at full throttle 76% of the time (97% with nobody ahead).
 
 ## 7. Pace
 
