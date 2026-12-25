@@ -98,8 +98,8 @@ Spec II and the Online Public Test share a disc ID. GT4 Revisited keeps Spec II 
    with any of its arcade's cars, at its three difficulties (no custom race).
    Its first item, *Custom race*, is your own race: any course, the laps, your car and color and your place on the grid, and
    no opponents (you race alone) or up to as many as the course's field holds, each any car in any color. On a course of the
-   game's full field of six, and on those it keeps for two cars (dirt, snow, Amalfi, Paris, Tsukuba in the wet), you can have up
-   to 31 opponents, in the narrow streets of Citta di Aria 15: the page says how many. The places past the course's own are made behind them, the
+   game's full field of six, and on those it keeps for two cars (dirt, snow, Paris, Tsukuba in the wet), you can have up
+   to 31 opponents, in the narrow streets of Citta di Aria and Amalfi 15: the page says how many. The places past the course's own are made behind them, the
    cars past the sixth share the others' pit boxes, and the race's own page and its results show six places at a time, in turn
    (left and right turn the results). Start on the page starts the race from any row. *Tire wear* is
    Arcade's own option for this race (off, normal, fast), on a course with pits: the opponents brake by their tires and pit for new ones. *Fill the grid like Arcade* draws the

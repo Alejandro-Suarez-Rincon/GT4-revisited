@@ -131,7 +131,8 @@ struct OpenedCourse {
 };
 constexpr OpenedCourse kOpened[] = {
     {"assisi", 16, "its streets are too narrow for more"}, // (3.5 m at the narrowest; from 20 cars on they queue)
-    {"capri", kBigField}, {"paris_rally", kBigField}, {"tsukuba_wet", kBigField}, {"grandcanyon", kBigField}, {"yosemite_dirt", kBigField},
+    {"capri", 16, "its streets are too narrow for more"},  // (5.5 m; 32 all come home, but touch twice as often as 16)
+    {"paris_rally", kBigField}, {"tsukuba_wet", kBigField}, {"grandcanyon", kBigField}, {"yosemite_dirt", kBigField},
     {"yosemite_dirt_short", kBigField}, {"smtsouth", kBigField}, {"tahiti_maze", kBigField}, {"nursnow", kBigField}, {"icerace", kBigField},
     {"lasvegas", 2, "a drag strip"},
 };
