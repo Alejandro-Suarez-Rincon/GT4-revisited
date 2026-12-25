@@ -100,7 +100,8 @@ Spec II and the Online Public Test share a disc ID. GT4 Revisited keeps Spec II 
    no opponents (you race alone) or up to as many as the course's field holds, each any car in any color. On a course of the
    game's full field of six you can have up to 31 opponents: the places past the course's own are made behind them, the
    cars past the sixth share the others' pit boxes, and the race's own page and its results show six places at a time, in turn
-   (left and right turn the results). Start on the page starts the race from any row. *Fill the grid like Arcade* draws the
+   (left and right turn the results). Start on the page starts the race from any row. *Tire wear* is
+   Arcade's own option for this race (off, normal, fast), on a course with pits: the opponents brake by their tires and pit for new ones. *Fill the grid like Arcade* draws the
    opponents as Arcade does for your car at its difficulty level (-10 to +10); then change any of them. The race is Arcade's
    single race (its start, tires and pages). Gran Turismo 4 sets no skill per driver (Arcade's difficulty only chooses which
    cars race), and no race of the game has a catch-up: the opponents drive as Arcade's do. *Save as...* keeps a race under a

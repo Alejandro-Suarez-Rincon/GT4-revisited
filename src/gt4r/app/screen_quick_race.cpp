@@ -43,6 +43,7 @@
 #include "gt4r/menu/save_editor.h"
 #include "gt4r/race/drive_camera.h"
 #include "gt4r/race/made_grid.h"
+#include "gt4r/race/start_rule.h"
 #include "gt4r/save/host_files.h"
 #include "gt4r/script/vm.h"
 
@@ -124,6 +125,7 @@ struct CustomRace {
     std::string name; // a saved race's ("" : not saved)
     std::string course;
     int laps = 2, place = -1; // the player's start place (0 the front; -1 the back)
+    int wear = 0;             // the tires' wear: Arcade's option tire_damage (0 none, 1, 2 the faster)
     PickedCar car;
     std::vector<PickedCar> opponents;
     bool chosen = false; // its opponents were chosen (none too); a race never chosen is filled like Arcade when it opens
@@ -140,6 +142,7 @@ struct CustomRace {
         name = get("name"), course = get("course");
         if (const std::string v = get("laps"); !v.empty()) laps = std::clamp(std::atoi(v.c_str()), 1, kMaxLaps);
         if (const std::string v = get("place"); !v.empty()) place = std::atoi(v.c_str());
+        wear = std::clamp(std::atoi(get("wear").c_str()), 0, 2);
         car = parse(get("car"));
         opponents.clear();
         chosen = cfg.get(section, "opponents").has_value();
@@ -149,6 +152,7 @@ struct CustomRace {
     void write(gt3r::IniDocument& cfg, const std::string& section) const {
         cfg.set(section, "name", name), cfg.set(section, "course", course), cfg.set(section, "laps", std::to_string(laps));
         cfg.set(section, "place", std::to_string(place)), cfg.set(section, "car", car.label + ":" + std::to_string(car.paint));
+        cfg.set(section, "wear", std::to_string(wear));
         cfg.set(section, "opponents", std::to_string(opponents.size()));
         for (size_t k = 0; k < opponents.size(); ++k) cfg.set(section, "opponent" + std::to_string(k + 1), opponents[k].label + ":" + std::to_string(opponents[k].paint));
     }
@@ -623,6 +627,9 @@ private:
             go_ = [this] { pick(-1); };
         });
         r.choice("Transmission", {"Automatic", "Manual"}, manual_ ? 1 : 0, [this](size_t i) { manual_ = i == 1, keep(); });
+        if (app_.db() && race::course_start(*app_.db(), custom_.course).fuel) // (the program's wear is for a course with pits alone)
+            r.choice("Tire wear", {"Off", "Normal", "Fast"}, size_t(custom_.wear), [this](size_t i) { custom_.wear = int(i), keep_custom(); });
+        else r.info("Tire wear", "none on this course");
         const int most = field_size(custom_.course) - 1;
         if (most <= 0) {
             r.info("Opponents", "none on this course");
@@ -744,7 +751,7 @@ private:
             const bool normal = call(vm, "main::menu::MCarData::IsTireNormal", {Value::string(custom_.car.label)}).truthy();
             q.tire = loose ? 11 : normal ? 4 : 1 + 6;
             g.major_menu_project = "arcade", g.next_sequence = "single_race", g.next_menu_project = "arcade";
-            g.options["automatic_gear"] = s32(manual_ ? 0 : 1);
+            g.options["automatic_gear"] = s32(manual_ ? 0 : 1), g.options["tire_damage"] = s32(custom_.wear);
             menu::start_quick_work(*rt, q);
             RaceStart s;
             s.course = q.course, s.car = q.car, s.paint = q.paint, s.cars = n + 1, s.laps = q.laps;
