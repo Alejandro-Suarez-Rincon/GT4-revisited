@@ -866,9 +866,9 @@ void RaceWorld::build_simulation() {
 void RaceWorld::plan_starts(const sim::Program& program, std::vector<sim::Entry>& entries) {
     const course::Runway& road = course_->road();
     const race::StartRace& r = start_course_->race();
-    // Ours: a standing start of a field bigger than the original's, its cars past the course's own places (race/made_grid.h).
+    // Ours: a standing start of more cars than the course has places, those past them (race/made_grid.h). No event of the game's has.
     const auto past_grid = [&](const WorldEntry& we) {
-        return entries.size() > size_t(race::kOriginalField) && !road.gtrw && !r.section && we.start_kind == 0 && std::isnan(we.start_distance) && we.grid_place >= int(road.grid.size());
+        return !road.gtrw && !r.section && we.start_kind == 0 && std::isnan(we.start_distance) && we.grid_place >= int(road.grid.size());
     };
     // The driving lines, when a car may start on one (the drivers' own need the session).
     bool on_line = start_course_->may_need_lines(entries.size());

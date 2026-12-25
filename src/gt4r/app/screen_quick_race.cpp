@@ -121,6 +121,27 @@ constexpr const char* kSavedSection = "quickrace_race";
 constexpr int kMaxLaps = 99;
 constexpr int kBigField = 32; // the custom race's most cars, the player's included (the original's races: six)
 
+// The courses the original keeps for two cars (COURSE +0x11) or fewer than six, and the most a custom race puts on them: as many as
+// were found to race there without standing in each other's way (two laps, 2 to 32 cars, by gt4tool ai). `why`: what the page says of
+// a course that takes fewer than the others.
+struct OpenedCourse {
+    const char* course; // (its reverse, r_<course>, too)
+    int cars;
+    const char* why = "";
+};
+constexpr OpenedCourse kOpened[] = {
+    {"assisi", 16, "its streets are too narrow for more"}, // (3.5 m at the narrowest; from 20 cars on they queue)
+    {"capri", kBigField}, {"paris_rally", kBigField}, {"tsukuba_wet", kBigField}, {"grandcanyon", kBigField}, {"yosemite_dirt", kBigField},
+    {"yosemite_dirt_short", kBigField}, {"smtsouth", kBigField}, {"tahiti_maze", kBigField}, {"nursnow", kBigField}, {"icerace", kBigField},
+    {"lasvegas", 2, "a drag strip"},
+};
+const OpenedCourse* opened_course(std::string_view course) {
+    if (course.starts_with("r_")) course.remove_prefix(2);
+    for (const OpenedCourse& o : kOpened)
+        if (course == o.course) return &o;
+    return nullptr;
+}
+
 struct CustomRace {
     std::string name; // a saved race's ("" : not saved)
     std::string course;
@@ -258,7 +279,9 @@ public:
             line("Custom race", colors::kText);
             line(course_name(custom_.course), colors::kDim);
             const int field = field_size(custom_.course);
-            line(field <= 1 ? std::string("This course races one car.") : "Up to " + std::to_string(field) + " cars on this course.", colors::kDim);
+            const OpenedCourse* const opened = opened_course(custom_.course);
+            const std::string why = opened && *opened->why ? std::string(": ") + opened->why + "." : ".";
+            line(field <= 1 ? std::string("This course races one car.") : "Up to " + std::to_string(field) + " cars on this course" + why, *why.c_str() == ':' ? colors::kAccent : colors::kDim);
             y += 8;
             if (custom_.opponents.empty()) line("You race alone.", colors::kDim);
             else line("The opponents drive as Arcade's single race has them: the game sets no skill per driver (Arcade's difficulty chooses which cars race). Fill the grid like Arcade draws them at a level, or choose each car.", colors::kDim);
@@ -536,7 +559,7 @@ private:
         return label;
     }
     // The course's most cars (MCourseData.GetMaxCarNum: COURSE +0x11), the player's included; ours, a course of the original's
-    // full field of six takes kBigField (the start places past its own: race/made_grid.h).
+    // full field of six takes kBigField (the start places past its own: race/made_grid.h), the ones it keeps for two what kOpened has.
     int field_size(const std::string& course) {
         if (course.empty()) return 1;
         if (const auto it = fields_.find(course); it != fields_.end()) return it->second;
@@ -548,7 +571,8 @@ private:
         } catch (const std::exception& e) {
             LOG_WARN("Quick race: the course's field: %s", e.what());
         }
-        return fields_[course] = n >= race::kOriginalField ? std::max(n, kBigField) : n;
+        const OpenedCourse* const opened = opened_course(course);
+        return fields_[course] = n >= race::kOriginalField ? std::max(n, kBigField) : opened ? std::max(n, opened->cars) : n;
     }
     void fit_field() {
         const int most = field_size(custom_.course) - 1;
