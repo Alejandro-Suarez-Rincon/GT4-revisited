@@ -5779,6 +5779,12 @@ public:
         // The restored run was built without a start of its own (the snapshot holds where it is): the next run on this screen
         // builds the race again (rebuild_resumed). The player's settings stay the player's; without the menus, Exit leaves.
         resumed_ = true;
+        // (ours: a bigger field's drivers as the race began with them, for a run again: the menus' options are a new game's)
+        const WorldSetup::Options& begun = race_->world().setup().options;
+        if (const auto o = begun.find(race::kOriginalDrivers); o != begun.end()) {
+            setup_.options[o->first] = o->second;
+            if (menus_) menus_->game().options[o->first] = o->second;
+        }
         setup_.scripted = menus_ == nullptr;
         career_linked_ = v.career_linked != 0;
         if (menus_) {

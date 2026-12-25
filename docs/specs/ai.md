@@ -417,7 +417,8 @@ sim-parts-2).
 With more than the original's six cars (Quick race's custom race) the program's drivers run into each other a good deal more: at
 a car ahead each of them takes the same inside line, whoever is on it, all brake at one place, so the gaps close with the speed,
 and behind a car they lift. The player's car they know by its driver's line, the main one, wherever it is. `Field::set_crowd` (on
-for a race of more than six cars, never for one of six or fewer) changes this:
+for a race of more than six cars, never for one of six or fewer; the custom race's page has the program's drivers as the other
+choice, `race::kOriginalDrivers`) changes this:
 
 - room beside (`crowd_room`): the aim is moved so that a car overlapping, or about to within half a second's closing, passes
   0.35 m off, by where its line stands at the aim (a player's car: its own place across the road); with no road or no room there,

@@ -13,6 +13,9 @@ namespace gt4r::race {
 
 // The cars of the original's biggest field: a race of no more takes the course's places alone, as the program does.
 constexpr int kOriginalField = 6;
+// An option of a race of more cars (WorldSetup::options, so kept with its replays and suspended races): 1 the original's
+// drivers, else ours for a bigger field (sim::ai::Field::set_crowd).
+inline constexpr const char* kOriginalDrivers = "original_drivers";
 
 // Start place `slot` (from 0), at or past the road's own places. The road's places are measured against the main line: how far
 // along, where across the road. The made ones continue them behind the last: two lanes as far apart as the road's last two

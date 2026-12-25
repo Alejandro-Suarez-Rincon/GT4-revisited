@@ -118,7 +118,9 @@ for Spec II online races and leaves your garage car and save alone. You can use 
    Arcade's own option for this race (off, normal, fast), on a course with pits: the opponents brake by their tires and pit for new ones. *Fill the grid like Arcade* draws the
    opponents as Arcade does for your car at its difficulty level (-10 to +10); then change any of them. The race is Arcade's
    single race (its start, tires and pages). Gran Turismo 4 sets no skill per driver (Arcade's difficulty only chooses which
-   cars race), and no race of the game has a catch-up: the opponents drive as Arcade's do. *Save as...* keeps a race under a
+   cars race), and no race of the game has a catch-up: with up to six cars the opponents drive as Arcade's do. With more, *Opponents' AI*
+   is a choice: *Improved*, recommended, made for a bigger field (they leave each other and you room, pass and keep off the walls),
+   or *Original*, the game's own, made for six cars, which crash into each other a good deal more. *Save as...* keeps a race under a
    name (the same name replaces it); saved races follow *Custom race* in the list ({Square} deletes one).
 
 ## Controls

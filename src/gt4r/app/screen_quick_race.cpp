@@ -19,7 +19,8 @@
 // `opponents=none` an event's race without its opponents;
 // `page=setup` / `page=cars` opens that page; `start` starts the race at once.
 // A custom race: `page=custom` (or `race=<saved name>`) with `course=<label>`, `car`, `paint`, `mt`, `laps=<n>`, `place=<n>` (1
-// pole), `grid=<car>:<paint>/...` (the opponents; `grid=none` none), `fill=<level>` (drawn as Arcade draws them), `save=<name>`, `start`.
+// pole), `grid=<car>:<paint>/...` (the opponents; `grid=none` none), `fill=<level>` (drawn as Arcade draws them), `ai=original`
+// (the original's drivers in a field of more than six), `save=<name>`, `start`.
 //
 // The custom race (the list's first item): any course, the laps, the player's car, color and place, none or up to the course's
 // field (MCourseData.GetMaxCarNum) of opponents, each any car and color. It runs as Arcade's single race on its row sample_entry_6 (its
@@ -148,6 +149,7 @@ struct CustomRace {
     std::string course;
     int laps = 2, place = -1; // the player's start place (0 the front; -1 the back)
     int wear = 0;             // the tires' wear: Arcade's option tire_damage (0 none, 1, 2 the faster)
+    bool original_drivers = false; // more than six cars: the original's drivers, not ours for a bigger field
     PickedCar car;
     std::vector<PickedCar> opponents;
     bool chosen = false; // its opponents were chosen (none too); a race never chosen is filled like Arcade when it opens
@@ -165,6 +167,7 @@ struct CustomRace {
         if (const std::string v = get("laps"); !v.empty()) laps = std::clamp(std::atoi(v.c_str()), 1, kMaxLaps);
         if (const std::string v = get("place"); !v.empty()) place = std::atoi(v.c_str());
         wear = std::clamp(std::atoi(get("wear").c_str()), 0, 2);
+        original_drivers = get("ai") == "original";
         car = parse(get("car"));
         opponents.clear();
         chosen = cfg.get(section, "opponents").has_value();
@@ -174,7 +177,7 @@ struct CustomRace {
     void write(gt3r::IniDocument& cfg, const std::string& section) const {
         cfg.set(section, "name", name), cfg.set(section, "course", course), cfg.set(section, "laps", std::to_string(laps));
         cfg.set(section, "place", std::to_string(place)), cfg.set(section, "car", car.label + ":" + std::to_string(car.paint));
-        cfg.set(section, "wear", std::to_string(wear));
+        cfg.set(section, "wear", std::to_string(wear)), cfg.set(section, "ai", original_drivers ? "original" : "improved");
         cfg.set(section, "opponents", std::to_string(opponents.size()));
         for (size_t k = 0; k < opponents.size(); ++k) cfg.set(section, "opponent" + std::to_string(k + 1), opponents[k].label + ":" + std::to_string(opponents[k].paint));
     }
@@ -285,7 +288,12 @@ public:
             line(field <= 1 ? std::string("This course races one car.") : "Up to " + std::to_string(field) + " cars on this course" + why, *why.c_str() == ':' ? colors::kAccent : colors::kDim);
             y += 8;
             if (custom_.opponents.empty()) line("You race alone.", colors::kDim);
-            else line("The opponents drive as Arcade's single race has them: the game sets no skill per driver (Arcade's difficulty chooses which cars race). Fill the grid like Arcade draws them at a level, or choose each car.", colors::kDim);
+            else line(std::string(big_field() && !custom_.original_drivers ? "The" : "The opponents drive as Arcade's single race has them: the") + " game sets no skill per driver (Arcade's difficulty chooses which cars race). Fill the grid like Arcade draws them at a level, or choose each car.", colors::kDim);
+            if (big_field()) {
+                y += 8;
+                if (custom_.original_drivers) line("Original AI: made for six cars. With more they crash into each other a lot: the improved AI is recommended.", colors::kAccent);
+                else line("Improved AI (recommended): made for more than six cars. The opponents leave each other and you room, look for a way past and keep off the walls.", colors::kDim);
+            }
             if (name_field_.active()) y += 8, line("Type a name, then Enter.", colors::kAccent), line(name_field_.text + "_", colors::kText);
         } else if (p.kind == Page::Top)
             line("Any event of the game with any car. Nothing is unlocked and nothing is saved to your game.", colors::kDim);
@@ -575,6 +583,7 @@ private:
         const OpenedCourse* const opened = opened_course(course);
         return fields_[course] = n >= race::kOriginalField ? std::max(n, kBigField) : opened ? std::max(n, opened->cars) : n;
     }
+    bool big_field() const { return int(custom_.opponents.size()) >= race::kOriginalField; } // (more cars than the original's six)
     void fit_field() {
         const int most = field_size(custom_.course) - 1;
         if (int(custom_.opponents.size()) > most) custom_.opponents.resize(size_t(std::max(0, most)));
@@ -668,6 +677,11 @@ private:
                 else if (n > int(custom_.opponents.size())) fill_like_arcade(n, n >= race::kOriginalField ? int(custom_.opponents.size()) : 0);
                 fit_field(), keep_custom();
             });
+        }
+        // (the original's races have six cars at most: their drivers are the original's)
+        if (most >= race::kOriginalField && !custom_.opponents.empty()) {
+            if (big_field()) r.choice("Opponents' AI", {"Improved (recommended)", "Original"}, custom_.original_drivers ? 1 : 0, [this](size_t i) { custom_.original_drivers = i == 1, keep_custom(); });
+            else r.info("Opponents' AI", "Original (up to six cars)");
         }
         if (most > 0 && !custom_.opponents.empty()) {
             std::vector<std::string> places;
@@ -777,6 +791,7 @@ private:
             q.tire = loose ? 11 : normal ? 4 : 1 + 6;
             g.major_menu_project = "arcade", g.next_sequence = "single_race", g.next_menu_project = "arcade";
             g.options["automatic_gear"] = s32(manual_ ? 0 : 1), g.options["tire_damage"] = s32(custom_.wear);
+            if (n + 1 > race::kOriginalField && custom_.original_drivers) g.options[race::kOriginalDrivers] = s32(1);
             menu::start_quick_work(*rt, q);
             RaceStart s;
             s.course = q.course, s.car = q.car, s.paint = q.paint, s.cars = n + 1, s.laps = q.laps;
@@ -784,7 +799,8 @@ private:
             custom_.place = std::min(custom_.place, n);
             s.grid_slots = custom_.grid_slots();
             s.quick_race = true;
-            LOG_INFO("Quick race: custom race at %s, %d laps, %s and %d opponents, the player %d", q.course.c_str(), q.laps, q.car.c_str(), n, s.grid_slots[0] + 1);
+            LOG_INFO("Quick race: custom race at %s, %d laps, %s and %d opponents (%s AI), the player %d", q.course.c_str(), q.laps, q.car.c_str(), n,
+                     n + 1 > race::kOriginalField && !custom_.original_drivers ? "improved" : "original", s.grid_slots[0] + 1);
             std::unique_ptr<Screen> race = make_race_screen(app, s);
             race_menus_ = std::move(rt);
             error_.clear();
@@ -995,7 +1011,8 @@ private:
                 custom_.opponents.clear(), custom_.chosen = true;
                 if (v != "none")
                     for (std::string_view o : gt3r::split(v, '/')) custom_.opponents.push_back(CustomRace::parse(std::string(gt3r::trim(o))));
-            } else if (k == "save") save_name = v;
+            } else if (k == "ai") custom_.original_drivers = v == "original";
+            else if (k == "save") save_name = v;
             else if (k == "fill") fill_level_ = std::atoi(v.c_str()), fill = true;
         }
         if (page == "custom") {
