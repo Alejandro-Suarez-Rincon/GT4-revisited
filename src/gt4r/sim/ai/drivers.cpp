@@ -2036,15 +2036,25 @@ void Field::decide(Driver& d) {
         }
         if (const int top = step_rate_.steps(6000, 5000); !(d.arc_ticks < top + 1)) d.arc_ticks = u16(top);
         d.throttle = d.throttle * scale;
-        // Ours: the car ahead on its brakes and the gap shorter than the two speeds need (2 m kept). The closing speed is by the
-        // cars' own speeds: along the course a car on the inside of a tight bend runs at up to twice its own.
+        // Ours: the car ahead by a speed that is safe behind it: the throttle down over the last 2.5 m/s under that speed, the brake by
+        // how far the car is past it (all of it at 1.4 m/s). Braked fully or not at all, a driver in a crowd would dab the brakes every
+        // two seconds. The speeds are the cars' own: along the course a car on the inside of a tight bend runs at up to twice its own.
+        const auto keep_under = [&](float safe) {
+            const float past = v.host() - safe;
+            if (past <= -2.5f) return;
+            d.throttle = F(std::min(d.throttle.host(), std::clamp(-past / 2.5f, 0.0f, 1.0f)));
+            if (past > 0) d.brake = F(std::max(d.brake.host(), std::min(1.0f, past * 0.7f)));
+        };
         if (crowd_ && d.kind == 0 && d.state == 0 && z.threat >= 0 && k::zero < z.threat_rate) {
             const ex::Car& lead = session_->record(size_t(z.threat));
-            const F rate = c.fwd.x * lead.fwd.x + c.fwd.y * lead.fwd.y < k::zero ? v + lead.speed : v - lead.speed; // (a car turned around: coming)
-            if (k::zero < rate && F(passing && !squeezed && clear ? 24.0f : 10.0f) * (z.threat_gap - k::one) < rate * rate) d.throttle = k::zero, d.brake = k::one;
-            float slow = 16; // (twice 8 m/s2, or what the car's own braking for the next corner takes: a racing car's is twice that)
-            if (d.next_kind != 0 && d.v_next < v && d.brake_dist > 1) slow = std::clamp(((v * v - d.v_next * d.v_next).host()) / d.brake_dist, 16.0f, 60.0f);
-            if (k::half < lead.brake_pedal && F(slow) * (z.threat_gap - k::two) < v * v - lead.speed * lead.speed) d.throttle = k::zero, d.brake = k::one;
+            const float gap = z.threat_gap.host(), other = (c.fwd.x * lead.fwd.x + c.fwd.y * lead.fwd.y < k::zero ? F() - lead.speed : lead.speed).host(); // (a car turned around: coming)
+            // The difference lost in the gap less 1 m at 5 m/s2, at 12 on its way past the car.
+            keep_under(other + std::sqrt((passing && !squeezed && clear ? 24.0f : 10.0f) * std::max(0.0f, gap - 1)));
+            // The car ahead on its brakes: its speed where it is now, 2 m kept, by 8 m/s2 or what the car's own braking for the next
+            // corner takes (a racing car's is twice that).
+            float most = 8;
+            if (d.next_kind != 0 && d.v_next < v && d.brake_dist > 1) most = std::clamp(((v * v - d.v_next * d.v_next).host()) / d.brake_dist / 2, 8.0f, 30.0f);
+            if (k::half < lead.brake_pedal && other > 0) keep_under(std::sqrt(other * other + 2 * most * std::max(0.0f, gap - 2)));
         }
         // Ours: into a bend beside the line of a car ahead that is on its brakes: both make for the inside, so the one wholly behind
         // brakes with it (12 m/s2, 2 m kept).
@@ -2055,7 +2065,7 @@ void Field::decide(Driver& d) {
                 const float dx = (lead.pos.x - c.pos.x).host(), dy = (lead.pos.y - c.pos.y).host();
                 const float gap = c.fwd.x.host() * dx + c.fwd.y.host() * dy - (c.p.body_front + lead.p.body_rear).host();
                 if (gap < 0 || gap > 15 || std::fabs(c.lat.x.host() * dx + c.lat.y.host() * dy) > 5.5f) continue;
-                if (24 * std::max(0.0f, gap - 2) < (v * v - lead.speed * lead.speed).host()) d.throttle = k::zero, d.brake = k::one;
+                keep_under(std::sqrt(lead.speed.host() * lead.speed.host() + 24 * std::max(0.0f, gap - 2)));
             }
         // Ours: no room beside the car next to it, so back behind it; not to a stop, in the middle of the field.
         if (squeezed && pace * F(0.65f) < v) {
