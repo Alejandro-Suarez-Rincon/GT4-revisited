@@ -423,9 +423,7 @@ TEST(disc_menu_no_card_failures) {
         if (!f.dialogs.empty()) std::printf("  shown: %s\n", f.dialogs[0].c_str());
         f.press({menu::Key::Accept});
         // Then as with no game: the name entry, and the new game in a folder of its own.
-        if (test::spec_ii(*disc)) f.to_name_entry();
-        else for (int i = 0; i < 400 && f.page() != "EntryRoot" && !f.rt->finished(); ++i) f.rt->update();
-        f.rt->settle();
+        f.to_name_entry(); // PAL asks for the language again after the unreadable save.
         if (f.page() != "EntryRoot") std::printf("  then: page %s, finished %d, wants %s\n", f.page().c_str(), f.rt->finished(), f.rt->wanted_project().c_str());
         CHECK(f.page() == "EntryRoot" && !f.rt->game().valid_game_data);
         CHECK(f.enter_name() && f.rt->game().valid_game_data && fs::file_size(file) == 7);

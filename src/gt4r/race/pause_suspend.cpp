@@ -112,11 +112,11 @@ const char* suspend_word(std::string_view language, std::string_view key) {
         {"TW", "存檔點", "取消", "建立存檔點並結束嗎？", "確定要覆寫存檔點嗎？"},
         {"CN", "存档点", "取消", "建立存档点并结束吗?", "确定要覆盖存档点吗?"},
         // (beside their race<language>.rt2's EXIT and "Exit Sure?": SALIR, QUITTER, VERLASSEN, ESCI)
-        // (CANCEL and the last question are the disc's: read_disc_words)
-        {"ES", "SUSPENDER", nullptr, "¿Suspender y salir?", nullptr},
-        {"FR", "SUSPENDRE", nullptr, "Suspendre et quitter ?", nullptr},
-        {"DE", "UNTERBRECHEN", nullptr, "Rennen unterbrechen?", nullptr},
-        {"IT", "SOSPENDI", nullptr, "Sospendere e uscire?", nullptr},
+        // Fallbacks for discs with incomplete localized text tables. Prefer the disc when available.
+        {"ES", "SUSPENDER", "CANCELAR", "¿Suspender y salir?", "¿Sobrescribir datos?"},
+        {"FR", "SUSPENDRE", "ANNULER", "Suspendre et quitter ?", "Écraser sauvegarde ?"},
+        {"DE", "UNTERBRECHEN", "ABBRECHEN", "Rennen unterbrechen?", "Überschreiben?"},
+        {"IT", "SOSPENDI", "ANNULLA", "Sospendere e uscire?", "Sovrascrivi?"},
     };
     for (const Words& w : kWords) {
         if (w.language != language) continue;
@@ -147,9 +147,9 @@ DiscWords read_disc_words(const std::function<std::optional<Bytes>(const std::st
 
 std::optional<StrobeMovie> with_suspend_row(const StrobeMovie& pause, const std::string& question, std::string_view language, const DiscWords& disc) {
     const auto label_text = [language, &disc](const std::string& key) -> std::string {
-        if (const char* translated = suspend_word(language, key)) return translated;
         if (key == "CANCEL" && !disc.cancel.empty()) return disc.cancel;
         if (key == kReplaceQuestion && !disc.replace.empty()) return disc.replace;
+        if (const char* translated = suspend_word(language, key)) return translated;
         return key;
     };
     Movie m = pause;

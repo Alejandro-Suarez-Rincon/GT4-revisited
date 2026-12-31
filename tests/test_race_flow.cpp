@@ -594,8 +594,8 @@ TEST(pause_suspend_words) {
     // Other languages already have their own labels and need no extra disc reads.
     for (const char* language : {"JP", "TW", "CN", "US", "GB"})
         race::read_disc_words([](const std::string&) -> std::optional<Bytes> { CHECK(false); return {}; }, language);
-    // (CANCEL and the replace question are the disc's in these: the test below)
-    for (const char* language : {"ES", "FR", "DE", "IT"}) CHECK(race::suspend_word(language, race::kSuspendQuestion) && !race::suspend_word(language, "CANCEL"));
+    // A disc with incomplete translations still has localized fallback labels.
+    for (const char* language : {"ES", "FR", "DE", "IT"}) CHECK(race::suspend_word(language, race::kSuspendQuestion) && race::suspend_word(language, "CANCEL") && race::suspend_word(language, race::kReplaceQuestion));
     CHECK(!race::suspend_word("US", "SUSPEND") && !race::suspend_word("JP", "EXIT"));
 }
 
@@ -614,11 +614,13 @@ TEST(pause_suspend_disc_words) {
         for (const char* language : {"ES", "FR", "DE", "IT"}) {
             if (!disc->volume().find("projects/cursor/" + std::string(language) + "/rtext.rt2")) continue;
             const race::DiscWords w = race::read_disc_words(read, language);
-            CHECK(!w.cancel.empty() && w.cancel != "CANCEL" && !w.replace.empty() && w.replace.back() == '?');
+            if (!test::spec_ii(*disc)) CHECK(!w.cancel.empty() && w.cancel != "CANCEL" && !w.replace.empty() && w.replace.back() == '?');
             const auto made = race::with_suspend_row(plain, race::kReplaceQuestion, language, w);
             CHECK(made.has_value());
             if (!made) continue;
-            for (const std::string& words : {w.cancel, w.replace, std::string(race::suspend_word(language, "SUSPEND"))})
+            const std::string cancel = w.cancel.empty() ? race::suspend_word(language, "CANCEL") : w.cancel;
+            const std::string replace = w.replace.empty() ? race::suspend_word(language, race::kReplaceQuestion) : w.replace;
+            for (const std::string& words : {cancel, replace, std::string(race::suspend_word(language, "SUSPEND"))})
                 CHECK(std::any_of(made->texts.begin(), made->texts.end(), [&](const auto& field) { return field.text == words; }));
             ++found;
         }
