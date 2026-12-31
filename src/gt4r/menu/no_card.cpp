@@ -289,7 +289,7 @@ static bool save_if_changed(Runtime& rt, bool tell_failure, bool license) {
         return true;
     }
     if (now == n->saved_print) return true;
-    n->saved_print = now; // (told once however it goes)
+    if (!license) n->saved_print = now; // (told once however it goes)
     const auto before = std::chrono::steady_clock::now();
     // (The game's own need to save stays as it was: the map's save after a race (TopRoot's checkAutoSave, isNeedSave) still
     // runs and names the map as the menus' place, as the original's only save there does.)
@@ -298,8 +298,11 @@ static bool save_if_changed(Runtime& rt, bool tell_failure, bool license) {
     s.need_save = need_save;
     rt.note("autosave: " + std::string(save::result_name(r)) + ", " +
             std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - before).count()) + " ms");
-    if (r == save::Result::Ok) n->save_failure_told = false;
-    else if (tell_failure && !n->save_failure_told) {
+    if (r == save::Result::Ok) {
+        n->save_failure_told = false;
+        // A write advances the garage serial. Compare the next checkpoint with the saved state.
+        if (license) n->saved_print = game_print(*n);
+    } else if (tell_failure && !n->save_failure_told) {
         n->save_failure_told = true;
         tell(rt, "The game could not be saved in\n" + folded(n->card().folder()) + "\nCheck that the folder can be written in.");
     }

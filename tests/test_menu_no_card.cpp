@@ -398,10 +398,11 @@ TEST(disc_menu_no_card_saves_a_license_in_its_tests) {
         CHECK(kept != none);
     }
     NoCard again(*disc, dir);
-    again.title(); // (a game saved on the map goes on there, without the title)
-    CHECK(again.rt->finished() && again.rt->wanted_project() == "gtmode" && again.rt->advance());
+    again.title(); // Spec II has already advanced to the map here.
+    if (again.rt->project_name() != "gtmode")
+        CHECK(again.rt->finished() && again.rt->wanted_project() == "gtmode" && again.rt->advance());
     again.rt->settle(), again.past_messages();
-    CHECK(again.page() == "TopRoot" && again.clean());
+    CHECK(again.rt->project_name() == "gtmode" && again.page() == "TopRoot" && again.clean());
     CHECK(again.rt->game().valid_game_data);
     const menu::GameState& s = again.rt->game();
     CHECK(s.race_units == kept);
