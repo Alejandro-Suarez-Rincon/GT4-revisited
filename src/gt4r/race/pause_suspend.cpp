@@ -109,6 +109,11 @@ const char* suspend_word(std::string_view language, std::string_view key) {
         {"JP", "中断セーブ", "キャンセル", "中断セーブして終了？", "中断データを上書き？"},
         {"TW", "存檔點", "取消", "建立存檔點並結束嗎？", "確定要覆寫存檔點嗎？"},
         {"CN", "存档点", "取消", "建立存档点并结束吗?", "确定要覆盖存档点吗?"},
+        // (beside their race<language>.rt2's EXIT and "Exit Sure?": SALIR, QUITTER, VERLASSEN, ESCI)
+        {"ES", "SUSPENDER", "Cancelar", "¿Suspender y salir?", "¿Borrar la anterior?"},
+        {"FR", "SUSPENDRE", "ANNULER", "Suspendre et quitter ?", "Effacer l'ancienne ?"},
+        {"DE", "UNTERBRECHEN", "ABBRECHEN", "Rennen unterbrechen?", "Alten Stand löschen?"},
+        {"IT", "SOSPENDI", "ANNULLA", "Sospendere e uscire?", "Cancellare la vecchia?"},
     };
     for (const Words& w : kWords) {
         if (w.language != language) continue;

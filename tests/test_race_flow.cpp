@@ -588,8 +588,9 @@ TEST(pause_suspend_words) {
     CHECK(std::string(race::suspend_word("JP", "SUSPEND")) == "中断セーブ");
     CHECK(std::string(race::suspend_word("TW", "SUSPEND")) == "存檔點");
     CHECK(std::string(race::suspend_word("CN", "SUSPEND")) == "存档点");
-    for (const char* language : {"JP", "TW", "CN"})
+    for (const char* language : {"JP", "TW", "CN", "ES", "FR", "DE", "IT"})
         for (const char* key : {race::kSuspendQuestion, race::kReplaceQuestion, "CANCEL"}) CHECK(race::suspend_word(language, key) != nullptr);
+    CHECK(std::string(race::suspend_word("ES", "SUSPEND")) == "SUSPENDER");
     CHECK(!race::suspend_word("US", "SUSPEND") && !race::suspend_word("JP", "EXIT"));
 }
 
