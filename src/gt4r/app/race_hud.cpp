@@ -7,7 +7,6 @@
 #include "gt4r/app/game_area.h"
 #include "gt4r/app/touch_clear.h"
 #include "gt4r/menu/text_layout.h"
-#include "gt4r/race/movie_words.h"
 #include "gt4r/race/race_flow.h"
 
 #include "base/log.h"
@@ -616,15 +615,6 @@ void RaceHud::draw_movie(const race::StrobeMovie& movie, const race::StrobePlaye
             tex.upload(set, gs);
             auto replacement = gt3r::texture_pack::pcsx2_ui_picture(tex, gs, 0);
             gt3r::Tex1::Image img = replacement ? std::move(*replacement) : tex.decode(gs, 0);
-            // (ours: a word the disc misspells; a texture pack's picture stays as it is)
-            if (!replacement)
-                if (const auto word = race::misspelt_retry(movie); word && word->retry == i) {
-                    const ByteSpan other = movie.texture_set(word->exit);
-                    const gt3r::Tex1 exit = gt3r::Tex1::parse(other);
-                    gt3r::GsMemory memory;
-                    exit.upload(other, memory);
-                    race::mend_retry(img, exit.decode(memory, 0));
-                }
             // The fill matrices map the movie's size of the picture (a power of two: 128 x 64); the set's
             // texture is the picture's own size (99 x 34) at its top left. (A texture pack's picture: both
             // at its scale.)

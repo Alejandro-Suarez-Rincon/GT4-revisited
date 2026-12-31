@@ -482,8 +482,6 @@ Here: the grade from the run's time against the page's gold, silver and bronze t
 tests' own failing rules are not read), the time and the gap as the program writes them, the title from the race code
 (❓ the program's title routine is not read); RETRY runs the test again at once.
 A mouse or a finger takes RETRY and EXIT too (ours, as the pause's entries).
-The Spanish page (`menu/ES/`) has its RETRY misspelt in the picture, "REINTENTER" (the license pause's has "Reintentar"): ours draws
-its last E as the A of the page's own "SALIR" (`race/movie_words.*`; a texture pack's picture stays as it is).
 
 ## The race monitor (`racemonitor.strb`)
 
