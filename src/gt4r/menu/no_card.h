@@ -36,10 +36,9 @@ void reword_card_texts(Project& project, const std::string& language);
 // Saving by itself: when the game has changed since it was last saved or loaded (the options' autosave on). Called where no
 // script is running: Prologue's pages as they change; Gran Turismo 4 when the player leaves the game or the app (its scripts
 // save it where the program does).
-void autosave(Runtime& rt);
-// The same right after a license test's result, while the test's own menus run: the tests follow one another there (NEXT_RACE)
-// without the map between them, so the app closed among them would lose every license since the map. The save names the map as
-// the menus' place, as the program's own saves do.
+// `tell_failure` false: the caller tells it. False: a save was due and failed.
+bool autosave(Runtime& rt, bool tell_failure = true);
+// Save a passed GT4 test with the map as the resume point. Keep the current test open for retries.
 void autosave_license(Runtime& rt);
 // The mark of the game as a save would write it: what tells autosave whether it has changed since (set when it is saved or
 // loaded).

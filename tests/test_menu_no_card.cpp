@@ -358,6 +358,7 @@ TEST(disc_menu_no_card_saves_a_license_in_its_tests) {
     const fs::path dir = fresh("gt4r-test-nocard8");
     save::SaveLibrary lib(dir.string(), disc->info().product);
     std::array<u32, 768> kept{};
+    u32 day = 0;
     {
         NoCard f(*disc, dir);
         CHECK(f.first_boot_to_gt_mode());
@@ -367,6 +368,9 @@ TEST(disc_menu_no_card_saves_a_license_in_its_tests) {
         menu::autosave(*f.rt); // (the game as saved, known)
         s.major_menu_project = "gtmode", s.major_menu_page = "LicenseRoot", s.major_menu_widget = "B1";
         s.during_quick_menu = true;
+        s.race_session.sequence = "license";
+        s.race_session.license_open = true;
+        day = s.today;
         const auto run = [&](const char* result) {
             menu::RaceResult r;
             r.kind = menu::RaceResult::Kind::License, r.race = "l0b0001", r.course = "testcourse_100m";
@@ -382,7 +386,10 @@ TEST(disc_menu_no_card_saves_a_license_in_its_tests) {
         menu::autosave_license(*f.rt);
         CHECK(lib.change_mark(game) != mark && f.clean());
         CHECK(s.major_menu_page == "LicenseRoot" && s.major_menu_widget == "B1" && s.during_quick_menu); // (the race's way back stays)
+        CHECK(s.today == day && s.race_session.license_open && s.race_session.license_day.type == 4);
         mark = lib.change_mark(game);
+        menu::autosave_license(*f.rt);
+        CHECK(lib.change_mark(game) == mark);
         s.options["auto_save"] = 0;
         s.money += 5;
         menu::autosave_license(*f.rt);
@@ -398,6 +405,7 @@ TEST(disc_menu_no_card_saves_a_license_in_its_tests) {
     CHECK(again.rt->game().valid_game_data);
     const menu::GameState& s = again.rt->game();
     CHECK(s.race_units == kept);
+    CHECK(s.today == day + 1 && !s.diary.empty() && s.diary.back().type == 4 && s.diary.back().word == 10'100);
     fs::remove_all(dir);
 }
 
