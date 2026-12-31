@@ -451,6 +451,9 @@ Name the campaign, check its permanent ID and choose **Create and edit campaign*
   payouts and prize cars, or select a race to change its length and individual payouts.
   To give the winner an extra car, open **…** beside **Prizes** and choose **Add bonus car**.
   **Edit this event** opens the full editor for opponents, car rules and tracks.
+  In an event from the disc, use **Add a race** to include a track from an enabled
+  pack, open a race to move or remove it, or change **Format** to run a championship.
+  See [Expand a disc event](design/campaigns.md#expand-a-disc-event).
 - **Dealers** controls stock, prices and the weekly used lots.
 - **Progression** covers starting credits, earlier save transfers, licenses, missions
   and the ending. Open **Milestone rewards** to change the cars players earn for
@@ -529,7 +532,7 @@ cars/race.ini = style:Race
 ```
 
 - Use a stable section ID after `settings.` with 1–48 letters (A–Z, a–z),
-  digits, hyphens or underscores. Reserve `requires` for content rules. Each mod can have up to 32 settings. Give each a
+  digits, hyphens or underscores. Reserve `requires` for content rules. Each mod can have up to 64 settings. Give each a
   `type` and a `default`. Optional `label` and `description` allow 80 and
   320 UTF-8 bytes respectively. Keep them on one line. Semicolons and hash
   signs start comments.
@@ -553,6 +556,8 @@ cars/race.ini = style:Race
   `liveries/`, `wheels/`, `textures/`, `replacements/` or `shaders/`.
   They cannot open new paths or run commands. Restart the game if the content
   was already loaded.
+- An optional `sound` binds a slider to a [sound effect](#sound-effect-volume).
+  Its value is a percentage from 0 to 100.
 - An optional `shader` names a parameter for the mod's shader passes. Switches
   supply 0 or 1, choices supply their zero-based index and sliders supply their
   number. Keep the option order aligned with the shader. The limit of 16
@@ -582,6 +587,20 @@ Priority, raw shader parameters, approval and other mods' values stay private.
 An option with a `shader` binding can feed both Lua and the shader.
 See [Shift Gauge](../engine/gt3r/examples/mods/shift_gauge) and the
 [Lua overlay guide](../engine/gt3r/docs/OVERLAYS.md).
+
+#### Cars converted in GT Auto
+
+An approved script can [offer a swap in GT Auto](LUA_MENU.md#gt-auto-options-gt4-experimental).
+Swaps work in Original GT Mode and custom campaigns. They affect only the current save.
+Finish or retire from any championship in progress before swapping cars.
+GT4 shows both cars and the price before you decide. **The swap is permanent.** You give up the old car,
+including its parts, settings and mileage. The replacement starts with stock parts and no mileage.
+If the model fails to load or an automatic save fails, you keep the original car and credits.
+With Autosave off, save manually to keep the change.
+
+If you disable the replacement car's mod, its garage slot stays reserved and counts toward the 1,000-car limit.
+Enable the mod again to use the car.
+Removing a mod cannot undo a swap or refund credits.
 
 ### GameBanana mods
 
@@ -636,6 +655,25 @@ The game reads up to 16 parameters. The browser does not run setup scripts.
 
 #### Using RecompLauncher
 
+In Easy Setup, choose your ISO or CHD. The launcher passes it to the game on each
+start, overriding the last disc. GT4 and Prologue share one launcher profile. Online
+Public Test and Spec II have the same disc ID. Pick the exact image you want. The game
+keeps Spec II progress under `spec-ii/`.
+
+Desktop backups and cloud saves cover games, both memory cards, config.ini, Spec II
+data, campaigns, replays, photos, USB files and menu options in the default profile.
+Keep the default save folder for sync. A custom save folder outside the profile needs
+its own backup.
+
+Regular updates keep the same profile. When moving to a separate recomp, keep both
+installs until you verify your progress. RecompLauncher 0.95 Beta 3's **Switch
+Completely** can only transfer a single save location. This game uses several.
+
+In RecompLauncher 0.95 Beta 3 on desktop, install **GameBanana** under **Settings →
+Plugins → Get Plugins** to browse and update mods. Android only lists installed mods.
+If you enable automatic updates, let the launcher manage those mods and avoid
+installing the same submission in the game.
+
 RecompLauncher uses its folder loader and the same `{data}/mods` directory as
 the game in the selected profile. The launcher sets `RECOMPLAUNCHER_DATA`.
 With `RECOMPLAUNCHER=1` the launcher manages game updates and Browse Mods remains
@@ -663,7 +701,9 @@ before offering a shader for another game.
 
 For both installers use one top-level folder, for example
 `my_effect/mod.ini` and `my_effect/shaders/effect.glsl`. Keep the readme inside
-that folder. The launcher can strip one enclosing directory. The in-game importer
+that folder. The launcher finds the shallowest folder containing
+`mod.ini` or a supported content folder such as `shaders/`. Keep one mod per
+archive so the launcher can identify it unambiguously. The in-game importer
 also accepts supported manifestless layouts, and may derive the folder from the
 ZIP basename. Keep that basename stable. Use a separate ZIP per variant. Avoid
 executables, native plug-ins, links, absolute paths and external folder references.
@@ -941,7 +981,8 @@ grip_pct = 105               ; its tires as sold
 [dealer]
 for_sale = yes               ; at its maker's dealer in Gran Turismo mode
 list = new                   ; which page: new (default), legendary (the Legendary cars) or both; a page the maker lacks appears
-thumb = images/thumb.png     ; the car's icon (the car strips and save editor); logo = the name's artwork (PNG)
+thumb = images/thumb.png     ; the car's icon (the car strips and save editor)
+logo = images/logo.png       ; the car's name artwork (transparent PNG, 1008 x 360 recommended)
 [model]
 file = models/my_coupe.glb   ; a body of its own (binary glTF, as GT3 Revisited's MODDING.md "Car models" says); also
                              ;   menu = (the dealers' and showrooms'), race =, day =, eve =, night = (a race's by the time
@@ -979,6 +1020,14 @@ races = am_sunday_*          ; Gran Turismo mode's races whose opponents it may 
                              ;   them (0 the stock part, then the rest in the disc's order):
                              ;   0x30:u16 = 1000; an error if the donor has no such part as sold
 ```
+
+For the **car name logo**, use a **2.8:1** canvas to match GT4's 252 × 90 `car_logo2` artwork.
+For a sharper logo, export from high-resolution artwork at 1008 × 360 or up to 2016 × 720.
+The game accepts PNGs up to 2048 pixels per side for this setting.
+
+A wider canvas can make the logo look too tall in the menu. Keep the artwork in proportion and
+add transparent padding to the canvas. For example, add 17 transparent pixels above and below a
+768 × 240 logo to get 768 × 274, almost exactly 2.8:1.
 
 Yaw inertia controls how strongly the car resists turning about its vertical axis. In `[body]`, choose one of these
 settings for a car built from a donor.
@@ -1424,6 +1473,34 @@ to update to join a race on a course with these settings.
 
 A course `r_<label>` of a mod is the reverse of its course `<label>`, as the disc's.
 A mod course's records (best laps, B-spec marks) are kept beside the save in `<save>.modcourses`; the save itself holds only the disc's courses.
+
+## Sound effect volume
+
+A mod can set a fixed gain or offer a slider in **Mod settings**. This example
+halves the exhaust level and lets the player adjust gearbox whine.
+
+```ini
+[sound_effects]
+exhaust = 0.5
+
+[settings.gears]
+type = slider
+label = Gearbox whine (%)
+sound = turbine2
+min = 0
+max = 100
+step = 1
+default = 100
+```
+
+Fixed gains range from 0 (silent) to 1 (original level). Sliders use 0 to 100.
+Use the exact effect name, or `engine`, `exhaust` or `wind` for the three
+vehicle sound banks. Run `gt4tool sound game.iso effects` to list effect names for your disc.
+Custom car recordings use the same controls as the effects they replace.
+
+Each sound can have one slider per mod. It overrides a fixed gain for the
+same sound in that mod. The highest-priority enabled mod wins for each sound.
+The game's overall sound effects volume still applies.
 
 ## Your music
 
