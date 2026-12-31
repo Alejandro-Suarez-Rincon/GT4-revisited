@@ -189,6 +189,8 @@ menus; EXIT and what is under it move down 30, and the panel and its lower corne
 `EXIT_MENU("suspend")`) and CANCEL (back to `topMenu`). A movie not laid out this way is left as it is.
 Only the new fields get translated when the movie is made. The Japanese and the two Chinese releases and Spanish, French, German and Italian get our words
 (`suspend_word`: JP 中断セーブ, TW 存檔點, CN 存档点, ES SUSPENDER, FR SUSPENDRE, DE UNTERBRECHEN, IT SOSPENDI and their questions), other languages the English.
+In the last four CANCEL and the replace question are the disc's own, read in the language chosen (`read_disc_words`: projects/cursor's
+CANCEL, projects/memcard's "Overwrite save"); no table of the disc has a word for suspending a race.
 
 ## The pause as the program drives it
 

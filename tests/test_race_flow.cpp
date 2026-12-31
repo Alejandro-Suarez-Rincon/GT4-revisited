@@ -588,10 +588,41 @@ TEST(pause_suspend_words) {
     CHECK(std::string(race::suspend_word("JP", "SUSPEND")) == "中断セーブ");
     CHECK(std::string(race::suspend_word("TW", "SUSPEND")) == "存檔點");
     CHECK(std::string(race::suspend_word("CN", "SUSPEND")) == "存档点");
-    for (const char* language : {"JP", "TW", "CN", "ES", "FR", "DE", "IT"})
+    for (const char* language : {"JP", "TW", "CN"})
         for (const char* key : {race::kSuspendQuestion, race::kReplaceQuestion, "CANCEL"}) CHECK(race::suspend_word(language, key) != nullptr);
     CHECK(std::string(race::suspend_word("ES", "SUSPEND")) == "SUSPENDER");
+    // (CANCEL and the replace question are the disc's in these: the test below)
+    for (const char* language : {"ES", "FR", "DE", "IT"}) CHECK(race::suspend_word(language, race::kSuspendQuestion) && !race::suspend_word(language, "CANCEL"));
     CHECK(!race::suspend_word("US", "SUSPEND") && !race::suspend_word("JP", "EXIT"));
+}
+
+// The suspend page's CANCEL and replace question in the words of the disc's own menus, in each language it has.
+TEST(pause_suspend_disc_words) {
+    if (test::discs().empty()) SKIP("set GT4R_DISC");
+    size_t found = 0;
+    for (const auto& disc : test::discs()) {
+        const auto read = [&](const std::string& path) -> std::optional<Bytes> {
+            const gt3r::Volume::Entry* e = disc->volume().find(path);
+            return e ? std::optional<Bytes>(disc->volume().read(*e)) : std::nullopt;
+        };
+        const gt3r::Volume::Entry* e = disc->volume().find("menu/common/pause.strb");
+        if (!e) continue;
+        const race::StrobeMovie plain = race::StrobeMovie::parse(disc->volume().read(*e));
+        for (const char* language : {"ES", "FR", "DE", "IT"}) {
+            if (!disc->volume().find("projects/cursor/" + std::string(language) + "/rtext.rt2")) continue;
+            const race::DiscWords w = race::read_disc_words(read, language);
+            CHECK(!w.cancel.empty() && w.cancel != "CANCEL" && !w.replace.empty() && w.replace.back() == '?');
+            const auto made = race::with_suspend_row(plain, race::kReplaceQuestion, language, w);
+            CHECK(made.has_value());
+            if (!made) continue;
+            for (const std::string& words : {w.cancel, w.replace, std::string(race::suspend_word(language, "SUSPEND"))})
+                CHECK(std::any_of(made->texts.begin(), made->texts.end(), [&](const auto& field) { return field.text == words; }));
+            ++found;
+        }
+        const race::DiscWords english = race::read_disc_words(read, "GB");
+        CHECK(english.cancel.empty() && english.replace.empty());
+    }
+    if (!found) SKIP("no disc with these languages");
 }
 
 // Ours: SUSPEND above EXIT in the pause menu, its question's OK and CANCEL; the other rows as they were.
