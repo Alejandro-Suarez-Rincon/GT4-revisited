@@ -6212,6 +6212,8 @@ public:
     ~RaceScreen() override {
         if (race_) finish_export(app_, true); // (a screen gone mid-export: what was written is kept; sound, pacing back)
         feedback_.stop(app_.input(), 0);
+        // (the app closed on a test's results page: its license is kept too)
+        if (sequence_ == "license" && race_ && menus_ && results_shown() && prize_level() < 3) report_result();
         report();
         // Keep only classified finishers. An abandoned race must not replace the last result.
         if (online_ && race_ && net::lobby().host()) {
@@ -8799,6 +8801,7 @@ private:
         menu::map_result_entries(r, race_->entrants());
         try {
             const s64 prize = menus_->race_finished(r); // (the single race keeps its course's best A-spec score: 0x111E98)
+            if (sequence_ == "license" && r.result != "failed" && !setup_.is_quick_race) menu::autosave_license(*menus_);
             if (session_kind()) w.set("prize", s32(std::clamp<s64>(prize, 0, 0x7FFFFFFF)));
             if (achievement_run_.count && r.finished && app_.achievements.active()) {
                 race::gt4_payout(*app_.achievements.memory(), menus_->game(), prize,

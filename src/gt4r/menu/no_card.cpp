@@ -263,7 +263,7 @@ std::string save_game_now(Runtime& rt) {
     return {};
 }
 
-void autosave(Runtime& rt) {
+static void save_if_changed(Runtime& rt, bool in_race) {
     const std::shared_ptr<GameNatives> n = natives_of(rt);
     if (!n || rt.config().console_card || rt.data_dir().empty()) return;
     GameState& s = n->state();
@@ -282,7 +282,7 @@ void autosave(Runtime& rt) {
     // Nor while a race's own menus run (an event's, a free run's: the quick- projects): the menus' place is then the race's,
     // the stack and page Gran Turismo mode keeps to come back to, and a game loaded from it opens a page with nothing on it.
     // The map after the race saves it.
-    if (s.during_quick_menu || (rt.project() && rt.project()->name().rfind("quick", 0) == 0)) return;
+    if (!in_race && (s.during_quick_menu || (rt.project() && rt.project()->name().rfind("quick", 0) == 0))) return;
     const u32 now = game_print(*n);
     if (!n->saved_print) { // the game as it was loaded (or a disc just started)
         n->saved_print = now;
@@ -303,6 +303,20 @@ void autosave(Runtime& rt) {
         n->save_failure_told = true;
         tell(rt, "The game could not be saved in\n" + folded(n->card().folder()) + "\nCheck that the folder can be written in.");
     }
+}
+
+void autosave(Runtime& rt) { save_if_changed(rt, false); }
+
+void autosave_license(Runtime& rt) {
+    const std::shared_ptr<GameNatives> n = natives_of(rt);
+    if (!n || rt.is_prologue()) return; // (Prologue's pages save as they change)
+    GameState& s = n->state();
+    if (s.major_menu_project != "gtmode") return;
+    const std::string page = std::exchange(s.major_menu_page, "TopRoot"), widget = std::exchange(s.major_menu_widget, {});
+    const int depth = std::exchange(s.saved_menu_depth, -1);
+    const Bytes stack = std::exchange(s.saved_menu_stack, {});
+    save_if_changed(rt, true);
+    s.major_menu_page = page, s.major_menu_widget = widget, s.saved_menu_depth = depth, s.saved_menu_stack = stack;
 }
 
 std::optional<ActiveSaveHandle> active_save_handle(Runtime& rt, const std::string& card_id) {

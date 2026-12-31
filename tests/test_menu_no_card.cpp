@@ -351,6 +351,56 @@ TEST(disc_menu_no_card_no_autosave_in_a_race) {
     fs::remove_all(dir);
 }
 
+// A license test's medal is saved at once, among the tests: the game loaded from it has the license and opens on the map.
+TEST(disc_menu_no_card_saves_a_license_in_its_tests) {
+    Disc* disc = gt4_disc();
+    if (!disc) SKIP("set GT4R_DISC to a Gran Turismo 4 disc");
+    const fs::path dir = fresh("gt4r-test-nocard8");
+    save::SaveLibrary lib(dir.string(), disc->info().product);
+    std::array<u32, 768> kept{};
+    {
+        NoCard f(*disc, dir);
+        CHECK(f.first_boot_to_gt_mode());
+        const std::string game = lib.current();
+        menu::GameState& s = f.rt->game();
+        const std::array<u32, 768> none = s.race_units;
+        menu::autosave(*f.rt); // (the game as saved, known)
+        s.major_menu_project = "gtmode", s.major_menu_page = "LicenseRoot", s.major_menu_widget = "B1";
+        s.during_quick_menu = true;
+        const auto run = [&](const char* result) {
+            menu::RaceResult r;
+            r.kind = menu::RaceResult::Kind::License, r.race = "l0b0001", r.course = "testcourse_100m";
+            r.finished = true, r.time_ms = 10'100, r.result = result;
+            f.rt->race_finished(r);
+        };
+        u64 mark = lib.change_mark(game);
+        menu::autosave_license(*f.rt);
+        CHECK(lib.change_mark(game) == mark); // (nothing new)
+        run("gold");
+        menu::autosave(*f.rt);
+        CHECK(lib.change_mark(game) == mark); // (not the page's own)
+        menu::autosave_license(*f.rt);
+        CHECK(lib.change_mark(game) != mark && f.clean());
+        CHECK(s.major_menu_page == "LicenseRoot" && s.major_menu_widget == "B1" && s.during_quick_menu); // (the race's way back stays)
+        mark = lib.change_mark(game);
+        s.options["auto_save"] = 0;
+        s.money += 5;
+        menu::autosave_license(*f.rt);
+        CHECK(lib.change_mark(game) == mark); // (the option off)
+        kept = s.race_units;
+        CHECK(kept != none);
+    }
+    NoCard again(*disc, dir);
+    again.title(); // (a game saved on the map goes on there, without the title)
+    CHECK(again.rt->finished() && again.rt->wanted_project() == "gtmode" && again.rt->advance());
+    again.rt->settle(), again.past_messages();
+    CHECK(again.page() == "TopRoot" && again.clean());
+    CHECK(again.rt->game().valid_game_data);
+    const menu::GameState& s = again.rt->game();
+    CHECK(s.race_units == kept);
+    fs::remove_all(dir);
+}
+
 // A folder that cannot be written: said once (the game left twice), with the folder; a game that cannot be read: said once at the boot, which goes on
 // to the name entry as with no game, and stays as it is when the new one is made.
 TEST(disc_menu_no_card_failures) {
