@@ -100,6 +100,20 @@ TEST(menu_card_text_templates) {
     CHECK(menu::matches_template("x at y in z", "x at %s in z") && !menu::matches_template("x at y", "x at %s in z"));
 }
 
+TEST(menu_save_notices_by_language) {
+    using menu::SaveNotice;
+    for (const SaveNotice what : {SaveNotice::NoGame, SaveNotice::NoOtherGame, SaveNotice::SaveFailed, SaveNotice::LoadFailed}) {
+        const std::string english = menu::save_notice(what, "US", "/saves");
+        const bool folder = what == SaveNotice::SaveFailed || what == SaveNotice::LoadFailed;
+        CHECK(english == menu::save_notice(what, "GB", "/saves") && english == menu::save_notice(what, "JP", "/saves"));
+        for (const char* language : {"US", "ES", "FR", "DE", "IT"}) {
+            const std::string t = menu::save_notice(what, language, "/saves");
+            CHECK(!t.empty() && t.find("{}") == std::string::npos && (t.find("\n/saves") != std::string::npos) == folder);
+            CHECK(std::string(language) == "US" || t != english);
+        }
+    }
+}
+
 TEST(disc_menu_no_card_new_game) {
     Disc* disc = gt4_disc();
     if (!disc) SKIP("set GT4R_DISC to a Gran Turismo 4 disc");
