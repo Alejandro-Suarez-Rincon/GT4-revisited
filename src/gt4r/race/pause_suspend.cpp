@@ -137,7 +137,7 @@ DiscWords read_disc_words(const std::function<std::optional<Bytes>(const std::st
         const std::string* t = table.find(page, key);
         return t && *t != key ? *t : std::string(); // (a key for its own text: not translated)
     };
-    if (language.empty() || language == "US" || language == "GB") return w; // (our English is the row's own)
+    if (language != "ES" && language != "FR" && language != "DE" && language != "IT") return w;
     w.cancel = find("cursor", "CursorProject::ProgressDialog", "CANCEL");
     // "Overwrite save" as a question, by the language's own marks.
     if (std::string t = find("memcard", "MemcardProject::StoreHouse", "over write"); !t.empty())

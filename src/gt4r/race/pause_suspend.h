@@ -12,7 +12,7 @@
 
 namespace gt4r::race {
 
-// The disc's own words for the page, in the menus' language (every language the disc's menus have); empty: it has none.
+// The disc's own words for the page, in the menus' language (Spanish, French, German and Italian); empty: it has none.
 struct DiscWords {
     std::string cancel;  // the menus' CANCEL (projects/cursor)
     std::string replace; // "Overwrite save", asked (projects/memcard)

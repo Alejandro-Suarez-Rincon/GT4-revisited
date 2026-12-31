@@ -591,6 +591,9 @@ TEST(pause_suspend_words) {
     for (const char* language : {"JP", "TW", "CN"})
         for (const char* key : {race::kSuspendQuestion, race::kReplaceQuestion, "CANCEL"}) CHECK(race::suspend_word(language, key) != nullptr);
     CHECK(std::string(race::suspend_word("ES", "SUSPEND")) == "SUSPENDER");
+    // Other languages already have their own labels and need no extra disc reads.
+    for (const char* language : {"JP", "TW", "CN", "US", "GB"})
+        race::read_disc_words([](const std::string&) -> std::optional<Bytes> { CHECK(false); return {}; }, language);
     // (CANCEL and the replace question are the disc's in these: the test below)
     for (const char* language : {"ES", "FR", "DE", "IT"}) CHECK(race::suspend_word(language, race::kSuspendQuestion) && !race::suspend_word(language, "CANCEL"));
     CHECK(!race::suspend_word("US", "SUSPEND") && !race::suspend_word("JP", "EXIT"));
