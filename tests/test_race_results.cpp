@@ -1,10 +1,12 @@
 // The license test's trophy motion (race/license_trophy.h), the tire diagram's colors (race_display.h tire_color) and
 // the road sections' own start places, with the movie's external pictures.
 #include "test_framework.h"
+#include "formats/gs_memory.h"
 #include "gt4r/formats/course/course_file.h"
 #include "gt4r/formats/course/runway_gtrw.h"
 #include "gt4r/race/license_rules.h"
 #include "gt4r/race/license_trophy.h"
+#include "gt4r/race/movie_words.h"
 #include "gt4r/race/race_display.h"
 #include "gt4r/race/sections.h"
 #include "gt4r/race/strobe.h"
@@ -131,6 +133,39 @@ TEST(license_results_buttons_take_the_mouse_disc) {
                 }
         }
     }
+}
+
+// The Spanish page's REINTENTER: its last E becomes SALIR's A, and no other page is touched.
+TEST(license_results_spanish_retry_disc) {
+    if (test::discs().empty()) SKIP("set GT4R_DISC");
+    for (const auto& disc : test::discs())
+        for (const char* language : {"US", "GB", "FR", "GR", "IT", "SP", "ES", "JP"}) {
+            const gt3r::Volume::Entry* e = disc->volume().find("menu/" + std::string(language) + "/result_license.strb");
+            if (!e) continue;
+            const race::StrobeMovie m = race::StrobeMovie::parse(disc->volume().read(*e));
+            const auto word = race::misspelt_retry(m);
+            if (std::string(language) != "ES") CHECK(!word);
+            if (!word) continue;
+            const auto picture = [&m](size_t i) {
+                const gt3r::Tex1 tex = gt3r::Tex1::parse(m.texture_set(i));
+                gt3r::GsMemory gs;
+                tex.upload(m.texture_set(i), gs);
+                return tex.decode(gs, 0);
+            };
+            const gt3r::Tex1::Image before = picture(word->retry), exit = picture(word->exit);
+            gt3r::Tex1::Image after = before;
+            CHECK(race::mend_retry(after, exit));
+            bool a = true, rest = true;
+            for (u32 y = 0; y < after.height; ++y)
+                for (u32 x = 0; x < after.width; ++x) {
+                    const u32 now = after.rgba[size_t(y) * after.width + x];
+                    if (x >= 87 && x < 98) a &= now >> 24 == exit.rgba[size_t(y) * exit.width + x - 74] >> 24;
+                    else if (x < 85 || x >= 98) rest &= now == before.rgba[size_t(y) * before.width + x];
+                }
+            CHECK(a && rest);
+            gt3r::Tex1::Image small = exit;
+            CHECK(!race::mend_retry(small, exit));
+        }
 }
 
 // On result.strb's exit fade-out, every _EXT_CARICON external sits beneath the final full-screen fade curtain:
